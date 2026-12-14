@@ -171,6 +171,7 @@ const KINDS = {
     title: d => d.nome || 'Promemoria',
     sum: d => `ogni ${plural(+d.ogni || 1, ({ giorni: 'giorno', settimane: 'settimana', mesi: 'mese', anni: 'anno' })[d.unita || 'mesi'], d.unita || 'mesi')}`,
   },
+  fattori: { ic: '📝', name: 'Voci della giornata', hidden: true, fields: [], sum: () => '' },
   giorno: { ic: '📝', name: 'Diario del giorno', hidden: true, fields: [], sum: d => (d.fattori || []).join(', ') },
   dose: { ic: '✅', name: 'Pastiglia data', hidden: true, fields: [], sum: d => d.slot || '' },
   dosemod: { ic: '✎', name: 'Dose modificata', hidden: true, fields: [], sum: d => d.slot || '' },
@@ -1503,14 +1504,31 @@ function markDone(id) {
 
 // ---------- diario del giorno: possibili fattori scatenanti ----------
 const FATTORI = ['⛈️ Temporale o botti', '👥 Ospiti o visite', '🚗 Viaggio in auto', '🍖 Cibo diverso', '😴 Sonno agitato', '🎾 Molto gioco/eccitazione', '🔥 Caldo', '😰 Stress o spavento', '💊 Pastiglia in ritardo', '🩸 Calore', '🤢 Malessere', '✅ Giornata tranquilla'];
-let logDay = null;
+let logDay = null, editFactors = false;
+// voci personalizzabili: si possono aggiungere e togliere (le giornate già segnate restano com'erano)
+const FACT_ID = '00000000-0000-4000-8000-0000000000fa';
+function factorList() {
+  const c = records[FACT_ID]?.data || {}, hid = new Set(c.nascosti || []);
+  return [...FATTORI.filter(f => !hid.has(f)), ...(c.aggiunti || [])];
+}
+function setFactors(fn) { const r = records[FACT_ID] || { id: FACT_ID, dog: 'kafka', kind: 'fattori', data: { date: today(), aggiunti: [], nascosti: [] } }; r.data = fn({ aggiunti: [], nascosti: [], ...r.data }); save(r); }
+function removeFactor(f) { setFactors(c => FATTORI.includes(f) ? { ...c, nascosti: [...new Set([...c.nascosti, f])] } : { ...c, aggiunti: c.aggiunti.filter(x => x !== f) }); toast('Voce tolta', { label: 'Annulla', fn: () => setFactors(c => FATTORI.includes(f) ? { ...c, nascosti: c.nascosti.filter(x => x !== f) } : { ...c, aggiunti: [...c.aggiunti, f] }) }); }
+function addFactor() {
+  const inp = $('#newFactor'), v = inp?.value.trim(); if (!v) return inp?.focus();
+  if (factorList().some(f => norm_(f) === norm_(v))) return toast('Questa voce c\'è già');
+  setFactors(c => FATTORI.includes(v) ? { ...c, nascosti: c.nascosti.filter(x => x !== v) } : { ...c, aggiunti: [...c.aggiunti, v] }); toast('Voce aggiunta ✓');
+}
 const dayLog = (d, day) => list(d, 'giorno').find(r => r.data.date === day);
 function dayLogCard() {
   const day = logDay || today(), r = dayLog(dog, day), on = new Set(r?.data.fattori || []);
   const label = day === today() ? 'Oggi' : day === dayAdd(today(), -1) ? 'Ieri' : fmtDate(day);
   return section('Com\'è andata la giornata?', `<div class="glass card daylog">
     <div class="dl-nav"><button class="link" data-logday="-1">‹</button><b>${esc(label)}</b><button class="link" data-logday="1" ${day >= today() ? 'disabled' : ''}>›</button></div>
-    <div class="chips">${FATTORI.map(f => `<label><input type="checkbox" data-factor="${esc(f)}"${on.has(f) ? ' checked' : ''}><span>${esc(f)}</span></label>`).join('')}</div>
+    ${editFactors ? `<div class="chips fx-edit">${factorList().map(f => `<span class="fx">${esc(f)}<button type="button" data-rmfactor="${esc(f)}" aria-label="Togli">✕</button></span>`).join('')}</div>
+      <div class="row" style="margin-top:10px"><input id="newFactor" placeholder="Nuova voce, es. 🐈 Gatti in giardino" style="flex:1"><button class="btn" data-addfactor style="width:auto">Aggiungi</button></div>
+      <div class="row" style="justify-content:space-between;margin-top:8px">${(records[FACT_ID]?.data.nascosti || []).length ? '<button class="link" data-resetfactors>Rimetti le voci predefinite</button>' : '<span></span>'}<button class="btn primary" data-editfactors style="width:auto">Fatto</button></div>`
+    : `<div class="chips">${factorList().map(f => `<label><input type="checkbox" data-factor="${esc(f)}"${on.has(f) ? ' checked' : ''}><span>${esc(f)}</span></label>`).join('')}</div>
+      <button class="link" data-editfactors style="margin-top:10px">✏️ Aggiungi o togli voci</button>`}
     <p class="small muted">Bastano pochi secondi al giorno: col tempo in Statistiche vedrai se ${curDog().epi ? 'le crisi arrivano' : 'i problemi di salute arrivano'} più spesso dopo certe situazioni.</p></div>`);
 }
 function toggleFactor(f) {
@@ -1526,7 +1544,7 @@ function factorsCard() {
   const crisisDays = new Set(list(dog, ev).map(r => r.data.date));
   const hit = day => crisisDays.has(day) || crisisDays.has(dayAdd(day, 1));
   const base = logs.filter(r => hit(r.data.date)).length / logs.length;
-  const rows = FATTORI.filter(f => !f.startsWith('✅')).map(f => { const ds = logs.filter(r => r.data.fattori.includes(f)); return { f, n: ds.length, p: ds.length ? ds.filter(r => hit(r.data.date)).length / ds.length : 0 }; }).filter(x => x.n >= 3).sort((a, b) => b.p - a.p);
+  const rows = [...new Set([...factorList(), ...logs.flatMap(r => r.data.fattori)])].filter(f => !f.startsWith('✅')).map(f => { const ds = logs.filter(r => r.data.fattori.includes(f)); return { f, n: ds.length, p: ds.length ? ds.filter(r => hit(r.data.date)).length / ds.length : 0 }; }).filter(x => x.n >= 3).sort((a, b) => b.p - a.p);
   return `<div class="glass card"><div class="card-h"><h2>Possibili fattori scatenanti</h2><small>${curDog().epi ? 'Crisi' : 'Problemi di salute'} entro il giorno dopo · di solito nel ${Math.round(base * 100)}% dei giorni</small></div>
     ${rows.length ? rows.map(x => `<div class="hb"><div><span>${esc(x.f)} <small class="muted">(${plural(x.n, 'giorno', 'giorni')})</small></span><b class="${x.p >= base * 2 && x.p > 0 ? 'hot' : ''}">${Math.round(x.p * 100)}%</b></div><i><i style="width:${x.p * 100}%;background:${x.p >= base * 2 && x.p > 0 ? COLORS.crisi : COLORS.terapia}"></i></i></div>`).join('') : '<p class="muted small">Servono almeno 3 giorni per ogni situazione.</p>'}
     <p class="muted small">In rosso le situazioni con almeno il doppio ${curDog().epi ? 'delle crisi' : 'dei problemi'} rispetto al solito. È solo un indizio da mostrare al veterinario, non una diagnosi.</p></div>`;
@@ -1570,6 +1588,10 @@ view.addEventListener('click', e => {
   const bo = e.target.closest('[data-bought]'); if (bo) { e.stopImmediatePropagation(); return markBought(bo.dataset.bought); }
   const dn = e.target.closest('[data-done]'); if (dn) { e.stopImmediatePropagation(); return markDone(dn.dataset.done); }
   const ld = e.target.closest('[data-logday]'); if (ld) { e.stopImmediatePropagation(); const n = dayAdd(logDay || today(), +ld.dataset.logday); logDay = n > today() ? today() : n; return render(); }
+  if (e.target.closest('[data-editfactors]')) { e.stopImmediatePropagation(); editFactors = !editFactors; return render(); }
+  const rf = e.target.closest('[data-rmfactor]'); if (rf) { e.stopImmediatePropagation(); return removeFactor(rf.dataset.rmfactor); }
+  if (e.target.closest('[data-addfactor]')) { e.stopImmediatePropagation(); return addFactor(); }
+  if (e.target.closest('[data-resetfactors]')) { e.stopImmediatePropagation(); return setFactors(c => ({ ...c, nascosti: [] })); }
   const fc = e.target.closest('[data-factor]'); if (fc) { e.stopImmediatePropagation(); e.preventDefault(); return toggleFactor(fc.dataset.factor); }
   const sy = e.target.closest('[data-spyear]'); if (sy) { e.stopImmediatePropagation(); spYear = sy.dataset.spyear; return render(); }
   const sc = e.target.closest('[data-spcsv]'); if (sc) { e.stopImmediatePropagation(); return exportExpenses(sc.dataset.spcsv); }
