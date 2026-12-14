@@ -663,3 +663,11 @@ body.scrolled .top{-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)
 .fx-edit{gap:8px}
 .fx{display:inline-flex;align-items:center;gap:6px;padding:6px 6px 6px 12px;border-radius:999px;border:1px solid var(--line);background:var(--glass2);font-size:.88rem}
 .fx button{border:0;width:24px;height:24px;border-radius:50%;background:rgba(255,59,92,.18);color:#ff3b5c;font-weight:800;font-size:.75rem;padding:0}
+#gsearch.info .gs-bar{display:none}
+.insights .cmp{padding:6px 0 4px;border-top:1px solid var(--line)}
+.insights .cmp:first-of-type{border-top:0}
+.cmp-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:6px 0}
+.cmp-row div{background:var(--glass2);border-radius:14px;padding:8px 12px}
+.cmp-row small{display:block;font-size:.72rem;color:var(--muted);font-weight:700;text-transform:uppercase}
+.cmp-row b{font-size:1.5rem}.cmp-row span{display:block;font-size:.78rem;color:var(--muted)}
+b.good{color:#22c27a}b.bad{color:#ff5f7e}

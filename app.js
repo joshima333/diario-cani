@@ -316,6 +316,10 @@ function seizureStats(d, months) {
   const durs = rs.map(r => r.data.durSec).filter(Boolean);
   const dates = Object.keys(days).sort().map(x => toDate(x));
   const gaps = dates.slice(1).map((t, i) => (t - dates[i]) / DAY);
+  // pausa più corta e più lunga tra due giorni con crisi (anche quella in corso fino a oggi)
+  const keys = Object.keys(days).sort(), pairs = keys.slice(1).map((k, i) => ({ from: keys[i], to: k, g: Math.round((toDate(k) - toDate(keys[i])) / DAY) }));
+  const gapMinP = pairs.reduce((a, b) => !a || b.g < a.g ? b : a, null), gapMaxP = pairs.reduce((a, b) => !a || b.g > a.g ? b : a, null);
+  const nowGap = keys.length ? { from: keys.at(-1), to: null, g: daysBetween(toDate(keys.at(-1)), toDate(today())) } : null;
   const spanMonths = Math.max(1, (Date.now() - from) / (30.44 * DAY));
   return {
     all, rs, from, total, giorni: dates.length,
@@ -325,7 +329,7 @@ function seizureStats(d, months) {
     gapMedio: gaps.length ? gaps.reduce((a, b) => a + b, 0) / gaps.length : 0,
     gapMax: gaps.length ? Math.max(...gaps) : 0,
     alMese: total / spanMonths,
-    last: all[0] || null,
+    last: all[0] || null, gapMinP, gapMaxP, nowGap,
   };
 }
 function monthsFrom(from) {
@@ -540,6 +544,8 @@ function statTiles(st) {
     ${t(st.total, 'Crisi totali', `in ${plural(st.giorni, 'giorno', 'giorni')} diversi`)}
     ${t(fmtNum(st.alMese), 'Media mensile', 'crisi al mese')}
     ${t(st.gapMedio ? Math.round(st.gapMedio) : '—', 'Pausa media', st.gapMax ? `giorni tra due crisi (max ${Math.round(st.gapMax)})` : 'giorni tra due crisi')}
+    ${st.gapMinP ? `<div class="glass tile tap" data-gap="min"><small>Pausa più corta</small><b>${st.gapMinP.g}</b><span>${st.gapMinP.g === 1 ? 'giorno' : 'giorni'} · ${esc(fmtDate(st.gapMinP.from).replace(/ \d{4}$/, ''))} → ${esc(fmtDate(st.gapMinP.to).replace(/ \d{4}$/, ''))}</span><em>tocca per vedere ›</em></div>` : ''}
+    ${st.gapMaxP ? `<div class="glass tile tap" data-gap="max"><small>Pausa più lunga</small><b>${st.gapMaxP.g}</b><span>giorni · ${esc(fmtDate(st.gapMaxP.from).replace(/ \d{4}$/, ''))} → ${esc(fmtDate(st.gapMaxP.to).replace(/ \d{4}$/, ''))}</span><em>${st.nowGap && st.nowGap.g > st.gapMaxP.g ? '🎉 ora è ancora più lunga: ' + st.nowGap.g + ' giorni' : 'tocca per vedere ›'}</em></div>` : ''}
     ${t(st.cluster, 'Giorni a grappolo', 'con 2 o più crisi')}
     ${t(fmtDur(st.durMedia) || '—', 'Durata media', st.durMax ? `la più lunga ${fmtDur(st.durMax)}` : 'non annotata')}
     ${t(st.last ? since(st.last.data.date) : '—', 'Ultima crisi', st.last ? fmtDate(st.last.data.date) : '')}
@@ -552,7 +558,7 @@ function viewStats() {
   const d = curDog(); let h = rangePills();
   if (d.epi) {
     const st = seizureStats(dog, range);
-    h += `<p class="period">${periodText(st.from)}</p>` + statTiles(st);
+    h += `<p class="period">${periodText(st.from)}</p>` + insightsCard(dog) + statTiles(st);
     h += chartCard('Crisi per mese', 'Ogni barra è un mese', seizureMonthChart(dog, st), monthLegend);
     h += chartCard('A che ora succedono', 'Numero di crisi per fascia oraria', hourChart(st));
     h += `<div class="glass card"><h2>Com'erano</h2>${hbars(countBy(st.rs, r => r.data.sintomi), COLORS.crisi)}</div>`;
@@ -602,7 +608,7 @@ function viewVet() {
   h += rangePills() + `<p class="period">${periodText(from)}</p>`;
   if (d.epi) {
     const st = seizureStats(dog, range);
-    h += `<div class="glass card"><h2>In sintesi</h2>${vetSummary(st)}</div>`;
+    h += `<div class="glass card"><h2>In sintesi</h2>${vetSummary(st)}</div>` + insightsCard(dog);
     h += chartCard('Crisi per mese', '', seizureMonthChart(dog, st), monthLegend);
   }
   h += section('Terapia in corso', therapyCards(dog));
@@ -1453,6 +1459,58 @@ document.querySelectorAll('dialog.sheet').forEach(dl => {
   });
 });
 
+// ---------- interpretazione dei dati ----------
+function periodStats(d, from, to) {
+  const rs = list(d, 'crisi').filter(r => r.data.date >= from && r.data.date <= to), n = r => +r.data.quante || 1;
+  const days = {}; rs.forEach(r => days[r.data.date] = (days[r.data.date] || 0) + n(r));
+  const durs = rs.map(r => r.data.durSec).filter(Boolean), rip = rs.map(r => (r.data.terraSec || 0) + (r.data.vagaSec || 0)).filter(Boolean);
+  const months = Math.max(.5, daysBetween(toDate(from), toDate(to)) / 30.44);
+  return { tot: rs.reduce((a, r) => a + n(r), 0), giorni: Object.keys(days).length, cluster: Object.values(days).filter(v => v >= 2).length,
+    dur: durs.length ? durs.reduce((a, b) => a + b, 0) / durs.length : 0, rip: rip.length ? rip.reduce((a, b) => a + b, 0) / rip.length : 0, rate: rs.reduce((a, r) => a + n(r), 0) / months };
+}
+function trend(a, b, what, lowerIsBetter = true) {
+  if (!a && !b) return '';
+  if (!b) return `${what}: ${fmtNum(a)} ora, nessun dato nel periodo prima.`;
+  const pct = Math.round((a - b) / b * 100);
+  if (Math.abs(pct) < 15) return `${what} <b>stabile</b> (${fmtNum(a)} contro ${fmtNum(b)}).`;
+  const better = lowerIsBetter ? pct < 0 : pct > 0;
+  return `${what} <b class="${better ? 'good' : 'bad'}">${pct < 0 ? 'in calo' : 'in aumento'} del ${Math.abs(pct)}%</b> (${fmtNum(a)} contro ${fmtNum(b)}).`;
+}
+function compareBlock(d, title, aFrom, aTo, bFrom, bTo, aLbl, bLbl) {
+  const A = periodStats(d, aFrom, aTo), B = periodStats(d, bFrom, bTo);
+  if (!A.tot && !B.tot) return `<div class="cmp"><h3 class="sub">${title}</h3><p class="small">Nessuna crisi in entrambi i periodi. 🎉</p></div>`;
+  const L = [
+    trend(+A.rate.toFixed(1), +B.rate.toFixed(1), 'Crisi al mese'),
+    A.cluster || B.cluster ? trend(A.cluster, B.cluster, 'Giorni a grappolo') : '',
+    A.dur && B.dur ? trend(Math.round(A.dur), Math.round(B.dur), 'Durata media (secondi)') : '',
+    A.rip && B.rip ? trend(Math.round(A.rip / 60), Math.round(B.rip / 60), 'Ripresa media (minuti)') : '',
+  ].filter(Boolean);
+  return `<div class="cmp"><h3 class="sub">${title}</h3><div class="cmp-row"><div><small>${aLbl}</small><b>${A.tot}</b><span>crisi · ${A.giorni} giorni</span></div><div><small>${bLbl}</small><b>${B.tot}</b><span>crisi · ${B.giorni} giorni</span></div></div><ul class="summary">${L.map(x => `<li>${x}</li>`).join('')}</ul></div>`;
+}
+function insightsCard(d) {
+  if (!list(d, 'crisi').length) return '';
+  const t = today(), y = +t.slice(0, 4), md = t.slice(4);
+  const back = n => dayAdd(t, -n);
+  let h = compareBlock(d, `Quest'anno e l'anno scorso (fino al ${fmtDate(t).replace(/ \d{4}$/, '')})`, `${y}-01-01`, t, `${y - 1}-01-01`, `${y - 1}${md}`, String(y), String(y - 1));
+  h += compareBlock(d, 'Ultimi 6 mesi e i 6 prima', back(182), t, back(365), back(183), 'Ultimi 6 mesi', '6 mesi prima');
+  h += compareBlock(d, 'Ultimi 3 mesi e i 3 prima', back(91), t, back(182), back(92), 'Ultimi 3 mesi', '3 mesi prima');
+  // terapia attuale contro le precedenti
+  const ps = therapyPeriods(d).filter(p => p.days >= 30);
+  if (ps.length > 1) { const cur = ps[0], prev = ps.slice(1), avg = prev.reduce((a, p) => a + p.rate, 0) / prev.length;
+    h += `<div class="cmp"><h3 class="sub">Con la terapia attuale</h3><p class="small">Dal ${esc(fmtDate(cur.from))} (${esc(cur.label)}): <b>${fmtNum(cur.rate)} crisi al mese</b>, contro una media di ${fmtNum(avg)} con le terapie precedenti. ${cur.rate < avg * .85 ? 'Finora va <b class="good">meglio</b> delle terapie precedenti.' : cur.rate > avg * 1.15 ? 'Finora va <b class="bad">peggio</b> delle terapie precedenti: da parlarne con il veterinario.' : 'Più o meno <b>come</b> le terapie precedenti.'}</p></div>`; }
+  const st = seizureStats(d, 0);
+  if (st.nowGap && st.gapMaxP && st.nowGap.g > st.gapMaxP.g) h += `<p class="small">🎉 Sono <b>${st.nowGap.g} giorni senza crisi</b>: è la pausa più lunga mai registrata.</p>`;
+  const a = adherence(d); if (a && a.pct < 90) h += `<p class="small">💊 Pastiglie segnate negli ultimi ${a.days} giorni: <b>${a.pct}%</b>. Le dosi saltate possono favorire le crisi.</p>`;
+  return `<div class="glass card insights"><h2>🧠 Cosa dicono i dati</h2>${h}<p class="small muted">Interpretazione automatica dei numeri: non sostituisce il parere del veterinario.</p></div>`;
+}
+function openGap(which) {
+  const st = seizureStats(dog, range), p = which === 'min' ? st.gapMinP : st.gapMaxP; if (!p) return;
+  const rs = list(dog, 'crisi').filter(r => r.data.date === p.from || r.data.date === p.to).reverse();
+  $('#gq').value = ''; $('#gRes').innerHTML = `<h3 class="sub">Pausa più ${which === 'min' ? 'corta' : 'lunga'}: ${p.g} ${p.g === 1 ? 'giorno' : 'giorni'}</h3><p class="small muted">Dalla crisi del ${esc(fmtDate(p.from))} a quella del ${esc(fmtDate(p.to))}. Tocca una crisi per aprirla.</p><div class="glass list">${rs.map(r => itemHTML(r, { swipe: false }).replace('class="item', `data-gid="${r.id}" class="item`)).join('')}</div>`;
+  $('#gsearch').classList.add('info'); $('#gsearch').showModal();
+}
+$('#gsearch').addEventListener('close', () => $('#gsearch').classList.remove('info'));
+
 // ---------- tema ----------
 function applyTheme() {
   const v = LS.get('cani.theme', 'auto'), el = document.documentElement;
@@ -1583,6 +1641,7 @@ function exportExpenses(y) {
   shareFile(new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }), `spese-cani-${y}.csv`);
 }
 view.addEventListener('click', e => {
+  const gp = e.target.closest('[data-gap]'); if (gp) { e.stopImmediatePropagation(); return openGap(gp.dataset.gap); }
   const td = e.target.closest('[data-todo]'); if (td) { e.stopImmediatePropagation(); return markTodo(td.dataset.todo); }
   if (e.target.closest('[data-newtodo]')) { e.stopImmediatePropagation(); return openForm('nota'); }
   const bo = e.target.closest('[data-bought]'); if (bo) { e.stopImmediatePropagation(); return markBought(bo.dataset.bought); }
