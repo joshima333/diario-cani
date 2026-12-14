@@ -461,7 +461,7 @@ const inTime = mins => mins < 60 ? `tra ${mins} min` : `tra ${Math.floor(mins / 
 function nextDose(d) {
   const t = today(), now = nowTime(), mins = hm => +hm.slice(0, 2) * 60 + +hm.slice(3);
   for (const [day, add] of [[t, 0], [dayAdd(t, 1), 1440]]) {
-    const taken = new Set(dosesOn(d, day).map(r => r.data.slot));
+    const taken = skipMode() ? new Set() : new Set(dosesOn(d, day).map(r => r.data.slot));
     const s = slotsFor(d, day).find(s => !taken.has(slotKey(s)) && (day > t || s.t >= now));
     if (s) return { ...s, day, mins: mins(s.t) + add - mins(now), tomorrow: !!add };
   }
@@ -469,12 +469,12 @@ function nextDose(d) {
 }
 function homeTiles() {
   const d = curDog(), out = [], t = today();
-  const late = (() => { const taken = new Set(dosesOn(dog, t).map(r => r.data.slot)); return slotsFor(dog, t).filter(s => !taken.has(slotKey(s)) && s.t < nowTime()); })();
+  const late = skipMode() ? [] : (() => { const taken = new Set(dosesOn(dog, t).map(r => r.data.slot)); return slotsFor(dog, t).filter(s => !taken.has(slotKey(s)) && s.t < nowTime()); })();
   const giveBtn = (s, day) => readonly ? '' : `<button class="give" data-pill="${esc(slotKey(s))}" data-day="${day}">✓ Data</button>`;
   const withBtn = (html, s, day) => html.replace(/<\/div>$/, giveBtn(s, day) + '</div>');
   if (late.length) out.push(withBtn(tile('Da dare', `${late[0].t}`, esc(late[0].what), late.length > 1 ? `e altre ${late.length - 1}` : 'in ritardo', '', 'warn'), late[0], t));
   const nd = nextDose(dog);
-  if (nd) out.push(withBtn(tile('Prossima pastiglia', `${nd.tomorrow ? 'domani ' : ''}${nd.t}`, esc(nd.what) + (mgOfSlot(dog, nd.what) ? ' · ' + mgOfSlot(dog, nd.what) : ''), inTime(nd.mins)), nd, nd.day));
+  if (nd) { const nt = tile('Prossima pastiglia', `${nd.tomorrow ? 'domani ' : ''}${nd.t}`, esc(nd.what) + (mgOfSlot(dog, nd.what) ? ' · ' + mgOfSlot(dog, nd.what) : ''), inTime(nd.mins)); out.push(skipMode() ? nt : withBtn(nt, nd, nd.day)); }
   if (d.epi) {
     const m = seizureStats(dog, 1), m2 = seizureStats(dog, 2), q = seizureStats(dog, 3), diff = m.total - (m2.total - m.total);
     out.push(tile('Crisi questo mese', m.total, '', diff > 0 ? `<i class="up">▲ ${diff} sul mese scorso</i>` : diff < 0 ? `<i class="down">▼ ${-diff} sul mese scorso</i>` : 'come il mese scorso'));
@@ -1007,7 +1007,11 @@ function courses(d) {
 const courseColor = (d, id) => { const i = courses(d).findIndex(r => r.id === id); return i < 0 ? '' : PHASE[i % PHASE.length]; };
 const dc = s => s.c ? ` style="--dc:${s.c}"` : '';
 const dosesOn = (d, date) => list(d, 'dose').filter(r => r.data.date === date);
+// modalità pastiglie: 'saltate' = si segnano solo quelle NON date (le altre contano come date); 'date' = si spuntano quelle date
+const skipMode = () => LS.get('cani.pillMode', 'saltate') === 'saltate';
+const missedOn = (d, day) => new Set(dosesOn(d, day).filter(r => r.data.missed).map(r => r.data.slot));
 function pillsCard() {
+  if (skipMode()) return pillsCardSkip();
   const t = today(), sl = slotsFor(dog, t);
   if (!sl.length) return curDog().epi && !records[progId(dog)] ? `<button class="glass card setup" data-prog><span class="ic" style="--c:${COLORS.terapia}">⏰</span><div><b>Imposta gli orari delle pastiglie</b><small>Per spuntarle ogni giorno e non saltarne nessuna</small></div></button>` : '';
   const taken = dosesOn(dog, t), now = nowTime();
@@ -1017,6 +1021,17 @@ function pillsCard() {
     return `<div class="pill-row${sk ? ' skip' : r ? ' ok' : late ? ' late' : ''}${s.c ? ' col' : ''}${s.mod ? ' mod' : ''}"${dc(s)} data-pill="${esc(slotKey(s))}" data-orig="${esc(s.orig || slotKey(s))}" data-day="${t}"><span class="chk">${sk ? '–' : r ? '✓' : ''}</span>
       <span class="pt">${s.t}</span><span class="pw">${esc(s.what)}${mgOfSlot(dog, s.what) ? ` <i class="mgi">${mgOfSlot(dog, s.what)}</i>` : ''}</span><small>${sk ? 'non data' : r ? 'data alle ' + esc(r.data.time) : late ? 'da dare' : ''}</small>${r ? '' : `<button class="skipb" data-skip title="Non va data / saltata">✕</button>`}</div>`;
   }).join('')}</div><div class="pills-f"><button class="link" data-prog>Orari fissi</button><button class="link" data-ics="pills">📅 Promemoria nel Calendario</button></div>`, `<span class="count ok">${done}/${sl.length}</span>`) + agendaCard();
+}
+function pillsCardSkip() {
+  const t = today(), sl = slotsFor(dog, t);
+  if (!sl.length) return curDog().epi && !records[progId(dog)] ? `<button class="glass card setup" data-prog><span class="ic" style="--c:${COLORS.terapia}">⏰</span><div><b>Imposta gli orari delle pastiglie</b><small>Per sapere quali dare e segnare quelle saltate</small></div></button>` : '';
+  const miss = missedOn(dog, t), now = nowTime(), nMiss = sl.filter(s => miss.has(slotKey(s))).length;
+  return section('Pastiglie di oggi', `<div class="glass list pills">${sl.map(s => {
+    const m = miss.has(slotKey(s)), past = s.t <= now;
+    return `<div class="pill-row${m ? ' late missed' : past ? ' ok' : ''}${s.c ? ' col' : ''}${s.mod ? ' mod' : ''}"${dc(s)} data-pill="${esc(slotKey(s))}" data-orig="${esc(s.orig || slotKey(s))}" data-day="${t}"><span class="chk">${m ? '✕' : past ? '✓' : ''}</span>
+      <span class="pt">${s.t}</span><span class="pw">${esc(s.what)}${mgOfSlot(dog, s.what) ? ` <i class="mgi">${mgOfSlot(dog, s.what)}</i>` : ''}</span><small>${m ? 'saltata' : past ? 'data' : ''}</small></div>`;
+  }).join('')}</div><p class="hint small">Le pastiglie contano come date. Se una <b>non l'ha presa</b>, toccala per segnarla come saltata.</p>
+  <div class="pills-f"><button class="link" data-prog>Orari fissi</button><button class="link" data-ics="pills">📅 Promemoria nel Calendario</button></div>`, nMiss ? `<span class="count">${nMiss} saltat${nMiss === 1 ? 'a' : 'e'}</span>` : '') + agendaCard();
 }
 // calendario delle terapie a tempo: un giorno per riga, con le dosi da spuntare
 function courseRange(d) {
@@ -1032,7 +1047,9 @@ function agendaCard() {
   return section('Calendario terapie', `<div class="glass agenda">${days.map(day => {
     const sl = slotsFor(dog, day), taken = dosesOn(dog, day), dt = toDate(day);
     return `<div class="ag-day${day === t ? ' today' : ''}${day < t ? ' past' : ''}"><div class="ag-d"><b>${dt.getDate()}</b><small>${dt.toLocaleDateString('it-IT', { weekday: 'short' }).replace('.', '')}</small></div>
-      <div class="ag-l">${sl.map(s => { const r = taken.find(x => x.data.slot === slotKey(s)), sk = r?.data.skip, ok = r && !sk, miss = !r && (day < t || (day === t && s.t < nowTime()));
+      <div class="ag-l">${sl.map(s => { const r = taken.find(x => x.data.slot === slotKey(s)), past = day < t || (day === t && s.t <= nowTime());
+        if (skipMode()) { const m = r?.data.missed; return `<div class="ag-dose${m ? ' miss missed' : past ? ' ok' : ''}${s.c ? ' col' : ''}${s.mod ? ' mod' : ''}"${dc(s)} data-pill="${esc(slotKey(s))}" data-orig="${esc(s.orig || slotKey(s))}" data-day="${day}"><span>${m ? '✕' : past ? '✓' : '○'}</span><em>${s.t} ${esc(s.what)}${mgOfSlot(dog, s.what) ? ` · ${mgOfSlot(dog, s.what)}` : ''}</em></div>`; }
+        const sk = r?.data.skip, ok = r && !sk, miss = !r && (day < t || (day === t && s.t < nowTime()));
         return `<div class="ag-dose${sk ? ' skip' : ok ? ' ok' : miss ? ' miss' : ''}${s.c ? ' col' : ''}${s.mod ? ' mod' : ''}"${dc(s)} data-pill="${esc(slotKey(s))}" data-orig="${esc(s.orig || slotKey(s))}" data-day="${day}"><span>${sk ? '–' : ok ? '✓' : miss ? '!' : '○'}</span><em>${s.t} ${esc(s.what)}${mgOfSlot(dog, s.what) ? ` · ${mgOfSlot(dog, s.what)}` : ''}</em>${r ? '' : `<button class="skipb" data-skip title="Non va data / saltata">✕</button>`}</div>`; }).join('') || '<small class="muted">—</small>'}</div></div>`;
   }).join('')}</div><div class="legend phase">${leg}</div><p class="hint small">Tieni premuta una dose per cambiarne orario o quantità solo per quel giorno</p>`, `<span class="count">fino al ${esc(fmtDate(rg.to).replace(/ \d{4}$/, ""))}</span>`);
 }
@@ -1042,12 +1059,24 @@ function skipPill(key, day = today()) {
 }
 function togglePill(key, day = today()) {
   const r = dosesOn(dog, day).find(x => x.data.slot === key);
+  if (skipMode()) {
+    if (r) { r.deleted = true; save(r); return toast('Ok, segnata come data', { label: 'Annulla', fn: () => { r.deleted = false; save(r); } }); }
+    const m = { id: uuid(), dog, kind: 'dose', data: { date: day, time: nowTime(), slot: key, missed: true } }; save(m); navigator.vibrate?.(40);
+    return toast('Segnata come saltata', { label: 'Annulla', fn: () => { m.deleted = true; save(m); } });
+  }
   if (r) { r.deleted = true; save(r); return toast('Tolta la spunta', { label: 'Annulla', fn: () => { r.deleted = false; save(r); } }); }
   justTicked = { key, day };
   save({ id: uuid(), dog, kind: 'dose', data: { date: day, time: day === today() ? nowTime() : key.slice(0, 5), slot: key } }); navigator.vibrate?.([20, 40, 30]);
 }
 function adherence(d, days = 30) {
   const t = today(); let expected = 0, got = 0, first = null;
+  if (skipMode()) {
+    // si parte dal giorno in cui sono stati impostati gli orari (prima non si sa)
+    const start = records[progId(d)]?.data.date || dayAdd(t, -(days - 1));
+    for (let i = days - 1; i >= 0; i--) { const day = dayAdd(t, -i); if (day < start) continue; const sl = slotsFor(d, day).filter(s => day < t || s.t <= nowTime()); if (!sl.length) continue; first ||= day; const m = missedOn(d, day); expected += sl.length; got += sl.filter(s => !m.has(slotKey(s))).length; }
+    if (!expected) return null;
+    return { pct: Math.round(got / expected * 100), missed: expected - got, days: daysBetween(toDate(first), toDate(t)) + 1 };
+  }
   for (let i = days - 1; i >= 0; i--) {
     const day = dayAdd(t, -i), sl = slotsFor(d, day).filter(s => day < t || s.t <= nowTime());
     if (!sl.length) continue; first ||= day;
@@ -1060,7 +1089,7 @@ function adherence(d, days = 30) {
 }
 function adherenceText(d) {
   const a = adherence(d); if (!a) return '';
-  return `Pastiglie segnate negli ultimi ${plural(a.days, 'giorno', 'giorni')}: <b>${a.pct}%</b>${a.missed ? ` (${plural(a.missed, 'dose non segnata', 'dosi non segnate')})` : ''}.`;
+  return skipMode() ? `Pastiglie saltate negli ultimi ${plural(a.days, 'giorno', 'giorni')}: <b>${a.missed}</b> (${a.pct}% date).` : `Pastiglie segnate negli ultimi ${plural(a.days, 'giorno', 'giorni')}: <b>${a.pct}%</b>${a.missed ? ` (${plural(a.missed, 'dose non segnata', 'dosi non segnate')})` : ''}.`;
 }
 
 // ---------- promemoria nel Calendario (.ics) ----------
@@ -1227,6 +1256,7 @@ function settingsHTML() {
   h += `<div class="set-sec"><h3>🎨 Aspetto</h3><div class="seg3">${[['auto', 'Automatico'], ['light', 'Chiaro'], ['dark', 'Scuro']].map(([v, l]) => `<button class="${th === v ? 'on' : ''}" data-set="theme:${v}">${l}</button>`).join('')}</div>
     <div class="seg3" style="margin-top:8px">${[['cane', 'Vetro scuro'], ['glass', 'Bianco e nero'], ['color', 'Colorato']].map(([v, l]) => `<button class="${LS.get('cani.style', 'cane') === v ? 'on' : ''}" data-set="style:${v}">${l}</button>`).join('')}</div></div>`;
   h += trashHTML();
+  h += `<div class="set-sec"><h3>💊 Pastiglie</h3><div class="seg3">${[['saltate', 'Segno solo le saltate'], ['date', 'Spunto quelle date']].map(([v, l]) => `<button class="${LS.get('cani.pillMode', 'saltate') === v ? 'on' : ''}" data-set="pillmode:${v}">${l}</button>`).join('')}</div><p class="small muted">Con "solo le saltate" tutte le pastiglie contano come date, tranne quelle che segni.</p></div>`;
   h += `<div class="set-sec"><h3>💾 Dati</h3><p class="small muted">Il backup salva tutto in un file. Con Importa puoi ricaricarlo o aggiungere voci.</p>
     <div class="row"><button class="btn" data-set="backup">Backup</button><button class="btn" data-set="import">Importa</button></div></div>
     <button class="btn danger" data-set="logout">Esci</button>`;
@@ -1245,6 +1275,7 @@ $('#setBody').addEventListener('click', async e => {
     if (act === 'rm') { if (!confirm('Togliere questa persona dalla famiglia?')) return; await sb.from('pet_members').delete().eq('owner', user.id).eq('member', arg); }
     if (act === 'join') { if (!$('#joinCode').value.trim()) { $('#joinCode').focus(); return toast('Tocca il riquadro "Codice invito" e scrivi il codice'); } return joinFamily($('#joinCode').value); }
     if (act === 'wallpaper') { $('#settings').close(); return openForm('profilo', records[profileId(dog)] || { id: profileId(dog), dog, kind: 'profilo', data: {} }); }
+    if (act === 'pillmode') { LS.set('cani.pillMode', arg); render(); return ($('#setBody').innerHTML = settingsHTML()); }
     if (act === 'style') { LS.set('cani.style', arg); applyTheme(); return ($('#setBody').innerHTML = settingsHTML()); }
     if (act === 'theme') { LS.set('cani.theme', arg); applyTheme(); return ($('#setBody').innerHTML = settingsHTML()); }
     if (act === 'restore') { const r = records[arg]; if (r) { r.deleted = false; save(r); toast('Ripristinato ✓'); } return ($('#setBody').innerHTML = settingsHTML()); }
@@ -1503,7 +1534,7 @@ function verdict(d) {
   else if (gapNow && avgGap && gapNow < avgGap * .5 && A3.tot) why.push(`L'ultima crisi è di <b>${gapNow} giorni</b> fa, prima della pausa media (${Math.round(avgGap)} giorni).`);
   why.unshift(`Negli ultimi 6 mesi: <b>${A6.tot} ${A6.tot === 1 ? 'crisi' : 'crisi'}</b> (${fmtNum(+A6.rate.toFixed(1))} al mese), nei 6 mesi prima <b>${B6.tot}</b> (${fmtNum(+B6.rate.toFixed(1))} al mese).`);
   if (A6.cluster !== B6.cluster) why.push(`Giorni con più crisi insieme: <b>${A6.cluster}</b> contro ${B6.cluster} prima.`);
-  const a = adherence(d); if (a && a.pct < 90) { score -= 1; why.push(`Attenzione alle pastiglie: segnate solo il <b>${a.pct}%</b> nell'ultimo mese.`); }
+  const a = adherence(d); if (a && a.pct < 90) { score -= 1; why.push(skipMode() ? `Attenzione: <b>${a.missed} pastiglie saltate</b> nell'ultimo mese.` : `Attenzione alle pastiglie: segnate solo il <b>${a.pct}%</b> nell'ultimo mese.`); }
   const level = score >= 2 ? 'good' : score <= -2 ? 'bad' : 'same';
   const title = { good: 'Sta andando meglio', same: 'Più o meno come prima', bad: 'Sta andando peggio' }[level];
   const advice = { good: 'La terapia sembra funzionare: continua così e segna tutto come stai facendo.', same: 'Nessun cambiamento netto. Continua a segnare crisi e pastiglie: con più dati il quadro sarà più chiaro.', bad: 'Le crisi sono aumentate: vale la pena parlarne con il veterinario e mostrargli la pagina Veterinario.' }[level];
@@ -1527,7 +1558,7 @@ function insightsCard(d) {
     h += `<div class="cmp"><h3 class="sub">Con la terapia attuale</h3><p class="small">Dal ${esc(fmtDate(cur.from))} (${esc(cur.label)}): <b>${fmtNum(cur.rate)} crisi al mese</b>, contro una media di ${fmtNum(avg)} con le terapie precedenti. ${cur.rate < avg * .85 ? 'Finora va <b class="good">meglio</b> delle terapie precedenti.' : cur.rate > avg * 1.15 ? 'Finora va <b class="bad">peggio</b> delle terapie precedenti: da parlarne con il veterinario.' : 'Più o meno <b>come</b> le terapie precedenti.'}</p></div>`; }
   const st = seizureStats(d, 0);
   if (st.nowGap && st.gapMaxP && st.nowGap.g > st.gapMaxP.g) h += `<p class="small">🎉 Sono <b>${st.nowGap.g} giorni senza crisi</b>: è la pausa più lunga mai registrata.</p>`;
-  const a = adherence(d); if (a && a.pct < 90) h += `<p class="small">💊 Pastiglie segnate negli ultimi ${a.days} giorni: <b>${a.pct}%</b>. Le dosi saltate possono favorire le crisi.</p>`;
+  const a = adherence(d); if (a && a.pct < 90) h += `<p class="small">💊 ${adherenceText(d)} Le dosi saltate possono favorire le crisi.</p>`;
   return `<div class="glass card insights"><h2>🧠 Cosa dicono i dati</h2>${h}<p class="small muted">Interpretazione automatica dei numeri: non sostituisce il parere del veterinario.</p></div>`;
 }
 function openGap(which) {
@@ -1691,8 +1722,8 @@ function greeting() {
 function subtitleText() {
   const d = curDog(), t = today(), bits = [];
   if (liveRec()) return '⚡ Episodio in corso: segui le fasi qui sotto';
-  const sl = slotsFor(dog, t), taken = new Set(dosesOn(dog, t).map(r => r.data.slot)), left = sl.filter(s => !taken.has(slotKey(s)));
-  const late = left.filter(s => s.t < nowTime());
+  const sl = slotsFor(dog, t), taken = skipMode() ? new Set() : new Set(dosesOn(dog, t).map(r => r.data.slot)), left = sl.filter(s => !taken.has(slotKey(s)) && (!skipMode() || s.t > nowTime()));
+  const late = skipMode() ? [] : left.filter(s => s.t < nowTime());
   if (late.length) bits.push(`⚠️ ${d.name} ha ${plural(late.length, 'pastiglia', 'pastiglie')} da dare`);
   else if (left.length) bits.push(`${d.name}: prossima pastiglia alle ${left[0].t}`);
   else if (sl.length) bits.push(`${d.name}: pastiglie di oggi tutte date ✓`);

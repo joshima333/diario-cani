@@ -679,3 +679,4 @@ b.good{color:#22c27a}b.bad{color:#ff5f7e}
 .v-h small{display:block;font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
 .v-h b{font-size:1.35rem;color:var(--vc)}
 .verdict .summary{margin:4px 0}
+.pill-row.missed .pw{color:#ff5f7e}.pill-row.missed .chk{background:#ff3b5c;border-color:#ff3b5c;color:#fff}.pill-row.missed small{color:#ff5f7e;font-weight:700}.ag-dose.missed span{background:#ff3b5c;border-color:#ff3b5c;color:#fff}
