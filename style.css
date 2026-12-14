@@ -671,3 +671,11 @@ body.scrolled .top{-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)
 .cmp-row small{display:block;font-size:.72rem;color:var(--muted);font-weight:700;text-transform:uppercase}
 .cmp-row b{font-size:1.5rem}.cmp-row span{display:block;font-size:.78rem;color:var(--muted)}
 b.good{color:#22c27a}b.bad{color:#ff5f7e}
+.verdict{border-left:5px solid var(--vc,#f5b400)}
+.verdict.good{--vc:#22c27a}.verdict.bad{--vc:#ff5f7e}.verdict.same{--vc:#f5b400}
+.verdict[data-goto]{cursor:pointer}
+.v-h{display:flex;gap:12px;align-items:center;margin-bottom:6px}
+.v-dot{font-size:1.8rem}
+.v-h small{display:block;font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.v-h b{font-size:1.35rem;color:var(--vc)}
+.verdict .summary{margin:4px 0}

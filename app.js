@@ -496,6 +496,7 @@ function viewHome() {
   const d = curDog(); let h = heroCard();
   if (d.epi && !readonly && !liveRec()) h += `<button class="sos" data-live="start"><span>⚡</span><b>Crisi adesso</b><small>avvia il cronometro</small></button>`;
   h += homeTiles();
+  if (d.epi) h += verdictHTML(dog, true);
   if (!readonly) h += pillsCard();
   if (!readonly) h += dayLogCard();
   h += todoCard();
@@ -558,7 +559,7 @@ function viewStats() {
   const d = curDog(); let h = rangePills();
   if (d.epi) {
     const st = seizureStats(dog, range);
-    h += `<p class="period">${periodText(st.from)}</p>` + insightsCard(dog) + statTiles(st);
+    h += `<p class="period">${periodText(st.from)}</p>` + verdictHTML(dog) + insightsCard(dog) + statTiles(st);
     h += chartCard('Crisi per mese', 'Ogni barra è un mese', seizureMonthChart(dog, st), monthLegend);
     h += chartCard('A che ora succedono', 'Numero di crisi per fascia oraria', hourChart(st));
     h += `<div class="glass card"><h2>Com'erano</h2>${hbars(countBy(st.rs, r => r.data.sintomi), COLORS.crisi)}</div>`;
@@ -1486,6 +1487,32 @@ function compareBlock(d, title, aFrom, aTo, bFrom, bTo, aLbl, bLbl) {
     A.rip && B.rip ? trend(Math.round(A.rip / 60), Math.round(B.rip / 60), 'Ripresa media (minuti)') : '',
   ].filter(Boolean);
   return `<div class="cmp"><h3 class="sub">${title}</h3><div class="cmp-row"><div><small>${aLbl}</small><b>${A.tot}</b><span>crisi · ${A.giorni} giorni</span></div><div><small>${bLbl}</small><b>${B.tot}</b><span>crisi · ${B.giorni} giorni</span></div></div><ul class="summary">${L.map(x => `<li>${x}</li>`).join('')}</ul></div>`;
+}
+// giudizio semplice: va meglio, uguale o peggio?
+function verdict(d) {
+  if (!list(d, 'crisi').length) return null;
+  const t = today(), back = n => dayAdd(t, -n);
+  const A6 = periodStats(d, back(182), t), B6 = periodStats(d, back(365), back(183));
+  const A3 = periodStats(d, back(91), t), B3 = periodStats(d, back(182), back(92));
+  const st = seizureStats(d, 0), gapNow = st.nowGap?.g || 0, avgGap = st.gapMedio || 0;
+  let score = 0; const why = [];
+  const cmp = (a, b, w) => { if (!b && !a) return 0; if (!b) return -w; const r = (a - b) / b; return r < -.15 ? w : r > .15 ? -w : 0; };
+  const s6 = cmp(A6.rate, B6.rate, 2), s3 = cmp(A3.rate, B3.rate, 1), sc = cmp(A6.cluster, B6.cluster, 1);
+  score += s6 + s3 + sc;
+  if (avgGap && gapNow > avgGap * 1.5) { score += 1; why.push(`Sono <b>${gapNow} giorni</b> senza crisi, più della pausa media (${Math.round(avgGap)} giorni).`); }
+  else if (gapNow && avgGap && gapNow < avgGap * .5 && A3.tot) why.push(`L'ultima crisi è di <b>${gapNow} giorni</b> fa, prima della pausa media (${Math.round(avgGap)} giorni).`);
+  why.unshift(`Negli ultimi 6 mesi: <b>${A6.tot} ${A6.tot === 1 ? 'crisi' : 'crisi'}</b> (${fmtNum(+A6.rate.toFixed(1))} al mese), nei 6 mesi prima <b>${B6.tot}</b> (${fmtNum(+B6.rate.toFixed(1))} al mese).`);
+  if (A6.cluster !== B6.cluster) why.push(`Giorni con più crisi insieme: <b>${A6.cluster}</b> contro ${B6.cluster} prima.`);
+  const a = adherence(d); if (a && a.pct < 90) { score -= 1; why.push(`Attenzione alle pastiglie: segnate solo il <b>${a.pct}%</b> nell'ultimo mese.`); }
+  const level = score >= 2 ? 'good' : score <= -2 ? 'bad' : 'same';
+  const title = { good: 'Sta andando meglio', same: 'Più o meno come prima', bad: 'Sta andando peggio' }[level];
+  const advice = { good: 'La terapia sembra funzionare: continua così e segna tutto come stai facendo.', same: 'Nessun cambiamento netto. Continua a segnare crisi e pastiglie: con più dati il quadro sarà più chiaro.', bad: 'Le crisi sono aumentate: vale la pena parlarne con il veterinario e mostrargli la pagina Veterinario.' }[level];
+  return { level, title, why, advice, icon: { good: '🟢', same: '🟡', bad: '🔴' }[level] };
+}
+function verdictHTML(d, compact) {
+  const v = verdict(d); if (!v) return '';
+  return `<div class="glass card verdict ${v.level}"${compact ? ' data-goto="stats"' : ''}><div class="v-h"><span class="v-dot">${v.icon}</span><div><small>Come sta andando ${esc(DOGS.find(x => x.id === d).name)}</small><b>${v.title}</b></div></div>
+    <ul class="summary">${v.why.slice(0, compact ? 2 : 5).map(x => `<li>${x}</li>`).join('')}</ul><p class="small">${v.advice}</p>${compact ? '<p class="small muted">Tocca per i dettagli ›</p>' : ''}</div>`;
 }
 function insightsCard(d) {
   if (!list(d, 'crisi').length) return '';
