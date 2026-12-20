@@ -684,3 +684,4 @@ b.good{color:#22c27a}b.bad{color:#ff5f7e}
 .pill-nav .link{font-size:1.6rem;padding:0 14px}.pill-nav .link:disabled{opacity:.25}
 .cal-d em.pm{top:auto;bottom:2px;right:2px;background:#f5a623;color:#000}
 .pm-l{font-style:normal;font-size:.65rem;font-weight:800;background:#f5a623;color:#000;border-radius:999px;padding:0 5px}
+.cal-d em.dlm{top:auto;bottom:2px;left:2px;right:auto;background:none;font-size:.6rem;padding:0}

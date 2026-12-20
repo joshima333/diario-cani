@@ -1654,8 +1654,8 @@ function dayLogCard() {
       <button class="link" data-editfactors style="margin-top:10px">✏️ Aggiungi o togli voci</button>`}
     <p class="small muted">Bastano pochi secondi al giorno: col tempo in Statistiche vedrai se ${curDog().epi ? 'le crisi arrivano' : 'i problemi di salute arrivano'} più spesso dopo certe situazioni.</p></div>`);
 }
-function toggleFactor(f) {
-  const day = logDay || today(), r = dayLog(dog, day) || { id: uuid(), dog, kind: 'giorno', data: { date: day, fattori: [] } };
+function toggleFactor(f, dayArg) {
+  const day = dayArg || logDay || today(), r = dayLog(dog, day) || { id: uuid(), dog, kind: 'giorno', data: { date: day, fattori: [] } };
   const set = new Set(r.data.fattori || []); set.has(f) ? set.delete(f) : set.add(f);
   if (f === '✅ Giornata tranquilla' && set.has(f)) [...set].forEach(x => x !== f && set.delete(x)); else set.delete('✅ Giornata tranquilla');
   r.data = { ...r.data, fattori: [...set] }; save(r);
@@ -1716,7 +1716,7 @@ view.addEventListener('click', e => {
   const rf = e.target.closest('[data-rmfactor]'); if (rf) { e.stopImmediatePropagation(); return removeFactor(rf.dataset.rmfactor); }
   if (e.target.closest('[data-addfactor]')) { e.stopImmediatePropagation(); return addFactor(); }
   if (e.target.closest('[data-resetfactors]')) { e.stopImmediatePropagation(); return setFactors(c => ({ ...c, nascosti: [] })); }
-  const fc = e.target.closest('[data-factor]'); if (fc) { e.stopImmediatePropagation(); e.preventDefault(); return toggleFactor(fc.dataset.factor); }
+  const fc = e.target.closest('[data-factor]'); if (fc) { e.stopImmediatePropagation(); e.preventDefault(); return toggleFactor(fc.dataset.factor, fc.dataset.fday); }
   const sy = e.target.closest('[data-spyear]'); if (sy) { e.stopImmediatePropagation(); spYear = sy.dataset.spyear; return render(); }
   const sc = e.target.closest('[data-spcsv]'); if (sc) { e.stopImmediatePropagation(); return exportExpenses(sc.dataset.spcsv); }
 }, true);
@@ -1758,8 +1758,8 @@ function monthHTML(rs) {
   for (let n = 1; n <= days; n++) {
     const day = `${calMonth}-${pad(n)}`, es = byDay[day] || [], kinds = [...new Set(es.map(r => r.kind))].slice(0, 4);
     const cr = es.filter(r => r.kind === 'crisi').reduce((a, r) => a + (+r.data.quante || 1), 0);
-    const pm = skipMode() && day <= today() ? missedOn(dog, day).size : 0;
-    cells += `<button class="cal-d${day === today() ? ' today' : ''}${day === calDay ? ' sel' : ''}${cr ? ' has-cr' : ''}" data-calday="${day}"><b>${n}</b>${cr ? `<em>${cr}</em>` : ''}${pm ? `<em class="pm">💊${pm}</em>` : ''}<i>${kinds.map(k => `<u style="background:${COLORS[k]}"></u>`).join('')}</i></button>`;
+    const pm = skipMode() && day <= today() ? missedOn(dog, day).size : 0, dl = dayLog(dog, day)?.data.fattori?.length;
+    cells += `<button class="cal-d${day === today() ? ' today' : ''}${day === calDay ? ' sel' : ''}${cr ? ' has-cr' : ''}" data-calday="${day}"><b>${n}</b>${cr ? `<em>${cr}</em>` : ''}${pm ? `<em class="pm">💊${pm}</em>` : ''}${dl ? '<em class="dlm">📝</em>' : ''}<i>${kinds.map(k => `<u style="background:${COLORS[k]}"></u>`).join('')}</i></button>`;
   }
   const sel = (byDay[calDay] || []);
   const leg = [...new Set(rs.filter(r => r.data.date.startsWith(calMonth)).map(r => r.kind))].map(k => `<span><i style="background:${COLORS[k]}"></i>${KINDS[k].name}</span>`).join('');
@@ -1767,7 +1767,7 @@ function monthHTML(rs) {
     <div class="cal-h"><button class="link" data-calnav="-1">‹</button><b>${new Date(y, m - 1, 1).toLocaleDateString('it-IT', { month: 'long', year: 'numeric' })}</b><button class="link" data-calnav="1">›</button></div>
     <div class="cal-w">${['L', 'M', 'M', 'G', 'V', 'S', 'D'].map(w => `<span>${w}</span>`).join('')}</div>
     <div class="cal-g">${cells}</div>${skipMode() ? '<p class="small muted" style="margin:8px 2px 0"><em class="pm-l">💊2</em> = pastiglie saltate quel giorno</p>' : ''}${leg ? `<div class="legend">${leg}</div>` : ''}</div>
-    <h3 class="sub">${esc(fmtDate(calDay))}</h3>${listHTML(sel, 'Niente in questo giorno')}${skipMode() && calDay <= today() && slotsFor(dog, calDay).length ? `<h3 class="sub">💊 Pastiglie del giorno</h3>${pillRowsDay(calDay)}<p class="hint small">Tocca una pastiglia per segnarla come saltata (o di nuovo come data).</p>` : ''}`;
+    <h3 class="sub">${esc(fmtDate(calDay))}</h3>${listHTML(sel, 'Niente in questo giorno')}${skipMode() && calDay <= today() && slotsFor(dog, calDay).length ? `<h3 class="sub">💊 Pastiglie del giorno</h3>${pillRowsDay(calDay)}<p class="hint small">Tocca una pastiglia per segnarla come saltata (o di nuovo come data).</p>` : ''}${calDay <= today() ? (() => { const on = new Set(dayLog(dog, calDay)?.data.fattori || []); return `<h3 class="sub">📝 Com'è andata la giornata</h3><div class="glass card daylog"><div class="chips">${factorList().map(f => `<label><input type="checkbox" data-factor="${esc(f)}" data-fday="${calDay}"${on.has(f) ? ' checked' : ''}><span>${esc(f)}</span></label>`).join('')}</div></div>`; })() : ''}`;
 }
 
 // ---------- icona dell'app con le foto dei cani ----------
