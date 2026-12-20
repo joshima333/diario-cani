@@ -685,3 +685,4 @@ b.good{color:#22c27a}b.bad{color:#ff5f7e}
 .cal-d em.pm{top:auto;bottom:2px;right:2px;background:#f5a623;color:#000}
 .pm-l{font-style:normal;font-size:.65rem;font-weight:800;background:#f5a623;color:#000;border-radius:999px;padding:0 5px}
 .cal-d em.dlm{top:auto;bottom:2px;left:2px;right:auto;background:none;font-size:.6rem;padding:0}
+.sec-day{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:16px 0 8px}.sec-day .sub{margin:0}.btn.addday{width:auto;margin:0;padding:9px 14px;font-size:.88rem}

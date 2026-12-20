@@ -784,7 +784,8 @@ function shrinkPhoto(file) {
   });
 }
 function openForm(kind, rec) {
-  editing = rec ? structuredClone(rec) : { id: uuid(), dog, kind, data: { date: today(), time: KINDS[kind].fields.some(f => f.k === 'time') ? nowTime() : undefined } };
+  const d0 = forDay || today();
+  editing = rec ? structuredClone(rec) : { id: uuid(), dog, kind, data: { date: d0, time: KINDS[kind].fields.some(f => f.k === 'time') && d0 === today() ? nowTime() : undefined } };
   const k = KINDS[kind];
   $('#fTitle').innerHTML = `<span class="ic" style="--c:${COLORS[kind]}">${k.ic}</span> ${esc(kind === 'profilo' ? 'Profilo di ' + curDog().name : k.name)}`;
   $('#fBody').innerHTML = k.fields.map(f => fieldHTML(f, editing.data)).join('');
@@ -844,9 +845,13 @@ document.querySelectorAll('dialog').forEach(d => {
 });
 
 // ---------- eventi ----------
+// giorno scelto nel calendario: le nuove voci vengono create con quella data
+let forDay = null;
+$('#form').addEventListener('close', () => { forDay = null; });
+$('#pick').addEventListener('close', () => setTimeout(() => { if (!$('#form').open) forDay = null; }, 50));
 $('#fab').onclick = () => {
   $('#pickList').innerHTML = `<button class="voice-btn" data-voice><span class="ic" style="--c:#7b61ff">🎙️</span><div><b>Detta a voce</b><small>Parla e l'app smista tutto da sola</small></div></button>` + kindsFor(curDog()).map(([id, k]) => `<button data-kind="${id}" style="--c:${COLORS[id]}"><span class="ic">${k.ic}</span>${k.name}</button>`).join('');
-  $('#pickTitle').innerHTML = `${avatar(dog, 28)} Cosa segni per ${esc(curDog().name)}?`;
+  $('#pickTitle').innerHTML = `${avatar(dog, 28)} Cosa segni per ${esc(curDog().name)}${forDay && forDay !== today() ? ' il ' + esc(fmtDate(forDay)) : ''}?`;
   $('#pick').showModal();
 };
 $('#pickList').addEventListener('click', e => { if (e.target.closest('[data-voice]')) { $('#pick').close(); return Voice.open(); } const b = e.target.closest('[data-kind]'); if (!b) return; $('#pick').close(); openForm(b.dataset.kind); });
@@ -1767,7 +1772,7 @@ function monthHTML(rs) {
     <div class="cal-h"><button class="link" data-calnav="-1">‹</button><b>${new Date(y, m - 1, 1).toLocaleDateString('it-IT', { month: 'long', year: 'numeric' })}</b><button class="link" data-calnav="1">›</button></div>
     <div class="cal-w">${['L', 'M', 'M', 'G', 'V', 'S', 'D'].map(w => `<span>${w}</span>`).join('')}</div>
     <div class="cal-g">${cells}</div>${skipMode() ? '<p class="small muted" style="margin:8px 2px 0"><em class="pm-l">💊2</em> = pastiglie saltate quel giorno</p>' : ''}${leg ? `<div class="legend">${leg}</div>` : ''}</div>
-    <h3 class="sub">${esc(fmtDate(calDay))}</h3>${listHTML(sel, 'Niente in questo giorno')}${skipMode() && calDay <= today() && slotsFor(dog, calDay).length ? `<h3 class="sub">💊 Pastiglie del giorno</h3>${pillRowsDay(calDay)}<p class="hint small">Tocca una pastiglia per segnarla come saltata (o di nuovo come data).</p>` : ''}${calDay <= today() ? (() => { const on = new Set(dayLog(dog, calDay)?.data.fattori || []); return `<h3 class="sub">📝 Com'è andata la giornata</h3><div class="glass card daylog"><div class="chips">${factorList().map(f => `<label><input type="checkbox" data-factor="${esc(f)}" data-fday="${calDay}"${on.has(f) ? ' checked' : ''}><span>${esc(f)}</span></label>`).join('')}</div></div>`; })() : ''}`;
+    <div class="sec-day"><h3 class="sub">${esc(fmtDate(calDay))}</h3>${readonly ? '' : '<button class="btn primary addday" data-addday>＋ Aggiungi in questo giorno</button>'}</div>${listHTML(sel, 'Niente in questo giorno')}${skipMode() && calDay <= today() && slotsFor(dog, calDay).length ? `<h3 class="sub">💊 Pastiglie del giorno</h3>${pillRowsDay(calDay)}<p class="hint small">Tocca una pastiglia per segnarla come saltata (o di nuovo come data).</p>` : ''}${calDay <= today() ? (() => { const on = new Set(dayLog(dog, calDay)?.data.fattori || []); return `<h3 class="sub">📝 Com'è andata la giornata</h3><div class="glass card daylog"><div class="chips">${factorList().map(f => `<label><input type="checkbox" data-factor="${esc(f)}" data-fday="${calDay}"${on.has(f) ? ' checked' : ''}><span>${esc(f)}</span></label>`).join('')}</div></div>`; })() : ''}`;
 }
 
 // ---------- icona dell'app con le foto dei cani ----------
@@ -1791,6 +1796,7 @@ function makeAppIcon() {
 })();
 
 view.addEventListener('click', e => {
+  if (e.target.closest('[data-addday]')) { e.stopImmediatePropagation(); forDay = calDay; return $('#fab').onclick(); }
   const pd = e.target.closest('[data-pillday]'); if (pd) { e.stopImmediatePropagation(); const n = dayAdd(pillDay || today(), +pd.dataset.pillday); pillDay = n >= today() ? null : n; return render(); }
   const cd = e.target.closest('[data-calday]'); if (cd) { e.stopImmediatePropagation(); calDay = cd.dataset.calday; return render(); }
   const cn = e.target.closest('[data-calnav]'); if (cn) { e.stopImmediatePropagation(); const [y, m] = calMonth.split('-').map(Number), d = new Date(y, m - 1 + +cn.dataset.calnav, 1); calMonth = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; return render(); }
