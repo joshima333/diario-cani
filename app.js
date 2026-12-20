@@ -1022,15 +1022,22 @@ function pillsCard() {
       <span class="pt">${s.t}</span><span class="pw">${esc(s.what)}${mgOfSlot(dog, s.what) ? ` <i class="mgi">${mgOfSlot(dog, s.what)}</i>` : ''}</span><small>${sk ? 'non data' : r ? 'data alle ' + esc(r.data.time) : late ? 'da dare' : ''}</small>${r ? '' : `<button class="skipb" data-skip title="Non va data / saltata">✕</button>`}</div>`;
   }).join('')}</div><div class="pills-f"><button class="link" data-prog>Orari fissi</button><button class="link" data-ics="pills">📅 Promemoria nel Calendario</button></div>`, `<span class="count ok">${done}/${sl.length}</span>`) + agendaCard();
 }
-function pillsCardSkip() {
-  const t = today(), sl = slotsFor(dog, t);
-  if (!sl.length) return curDog().epi && !records[progId(dog)] ? `<button class="glass card setup" data-prog><span class="ic" style="--c:${COLORS.terapia}">⏰</span><div><b>Imposta gli orari delle pastiglie</b><small>Per sapere quali dare e segnare quelle saltate</small></div></button>` : '';
-  const miss = missedOn(dog, t), now = nowTime(), nMiss = sl.filter(s => miss.has(slotKey(s))).length;
-  return section('Pastiglie di oggi', `<div class="glass list pills">${sl.map(s => {
-    const m = miss.has(slotKey(s)), past = s.t <= now;
-    return `<div class="pill-row${m ? ' late missed' : past ? ' ok' : ''}${s.c ? ' col' : ''}${s.mod ? ' mod' : ''}"${dc(s)} data-pill="${esc(slotKey(s))}" data-orig="${esc(s.orig || slotKey(s))}" data-day="${t}"><span class="chk">${m ? '✕' : past ? '✓' : ''}</span>
+let pillDay = null;
+function pillRowsDay(day) {
+  const sl = slotsFor(dog, day), miss = missedOn(dog, day), t = today(), now = nowTime();
+  if (!sl.length) return '';
+  return `<div class="glass list pills">${sl.map(s => {
+    const m = miss.has(slotKey(s)), past = day < t || (day === t && s.t <= now);
+    return `<div class="pill-row${m ? ' late missed' : past ? ' ok' : ''}${s.c ? ' col' : ''}${s.mod ? ' mod' : ''}"${dc(s)} data-pill="${esc(slotKey(s))}" data-orig="${esc(s.orig || slotKey(s))}" data-day="${day}"><span class="chk">${m ? '✕' : past ? '✓' : ''}</span>
       <span class="pt">${s.t}</span><span class="pw">${esc(s.what)}${mgOfSlot(dog, s.what) ? ` <i class="mgi">${mgOfSlot(dog, s.what)}</i>` : ''}</span><small>${m ? 'saltata' : past ? 'data' : ''}</small></div>`;
-  }).join('')}</div><p class="hint small">Le pastiglie contano come date. Se una <b>non l'ha presa</b>, toccala per segnarla come saltata.</p>
+  }).join('')}</div>`;
+}
+function pillsCardSkip() {
+  const t = pillDay || today(), sl = slotsFor(dog, t);
+  if (!sl.length && !pillDay) return curDog().epi && !records[progId(dog)] ? `<button class="glass card setup" data-prog><span class="ic" style="--c:${COLORS.terapia}">⏰</span><div><b>Imposta gli orari delle pastiglie</b><small>Per sapere quali dare e segnare quelle saltate</small></div></button>` : '';
+  const miss = missedOn(dog, t), nMiss = sl.filter(s => miss.has(slotKey(s))).length;
+  const lbl = t === today() ? 'Oggi' : t === dayAdd(today(), -1) ? 'Ieri' : fmtDate(t);
+  return section('Pastiglie', `<div class="dl-nav pill-nav"><button class="link" data-pillday="-1">‹</button><b>${esc(lbl)}</b><button class="link" data-pillday="1" ${t >= today() ? 'disabled' : ''}>›</button></div>` + (sl.length ? pillRowsDay(t) : '<div class="glass list"><div class="empty">Nessuna pastiglia in questo giorno</div></div>') + `<p class="hint small">Le pastiglie contano come date. Se una <b>non l'ha presa</b>, toccala per segnarla come saltata.</p>
   <div class="pills-f"><button class="link" data-prog>Orari fissi</button><button class="link" data-ics="pills">📅 Promemoria nel Calendario</button></div>`, nMiss ? `<span class="count">${nMiss} saltat${nMiss === 1 ? 'a' : 'e'}</span>` : '') + agendaCard();
 }
 // calendario delle terapie a tempo: un giorno per riga, con le dosi da spuntare
@@ -1751,15 +1758,16 @@ function monthHTML(rs) {
   for (let n = 1; n <= days; n++) {
     const day = `${calMonth}-${pad(n)}`, es = byDay[day] || [], kinds = [...new Set(es.map(r => r.kind))].slice(0, 4);
     const cr = es.filter(r => r.kind === 'crisi').reduce((a, r) => a + (+r.data.quante || 1), 0);
-    cells += `<button class="cal-d${day === today() ? ' today' : ''}${day === calDay ? ' sel' : ''}${cr ? ' has-cr' : ''}" data-calday="${day}"><b>${n}</b>${cr ? `<em>${cr}</em>` : ''}<i>${kinds.map(k => `<u style="background:${COLORS[k]}"></u>`).join('')}</i></button>`;
+    const pm = skipMode() && day <= today() ? missedOn(dog, day).size : 0;
+    cells += `<button class="cal-d${day === today() ? ' today' : ''}${day === calDay ? ' sel' : ''}${cr ? ' has-cr' : ''}" data-calday="${day}"><b>${n}</b>${cr ? `<em>${cr}</em>` : ''}${pm ? `<em class="pm">💊${pm}</em>` : ''}<i>${kinds.map(k => `<u style="background:${COLORS[k]}"></u>`).join('')}</i></button>`;
   }
   const sel = (byDay[calDay] || []);
   const leg = [...new Set(rs.filter(r => r.data.date.startsWith(calMonth)).map(r => r.kind))].map(k => `<span><i style="background:${COLORS[k]}"></i>${KINDS[k].name}</span>`).join('');
   return `<div class="glass card cal">
     <div class="cal-h"><button class="link" data-calnav="-1">‹</button><b>${new Date(y, m - 1, 1).toLocaleDateString('it-IT', { month: 'long', year: 'numeric' })}</b><button class="link" data-calnav="1">›</button></div>
     <div class="cal-w">${['L', 'M', 'M', 'G', 'V', 'S', 'D'].map(w => `<span>${w}</span>`).join('')}</div>
-    <div class="cal-g">${cells}</div>${leg ? `<div class="legend">${leg}</div>` : ''}</div>
-    <h3 class="sub">${esc(fmtDate(calDay))}</h3>${listHTML(sel, 'Niente in questo giorno')}`;
+    <div class="cal-g">${cells}</div>${skipMode() ? '<p class="small muted" style="margin:8px 2px 0"><em class="pm-l">💊2</em> = pastiglie saltate quel giorno</p>' : ''}${leg ? `<div class="legend">${leg}</div>` : ''}</div>
+    <h3 class="sub">${esc(fmtDate(calDay))}</h3>${listHTML(sel, 'Niente in questo giorno')}${skipMode() && calDay <= today() && slotsFor(dog, calDay).length ? `<h3 class="sub">💊 Pastiglie del giorno</h3>${pillRowsDay(calDay)}<p class="hint small">Tocca una pastiglia per segnarla come saltata (o di nuovo come data).</p>` : ''}`;
 }
 
 // ---------- icona dell'app con le foto dei cani ----------
@@ -1783,6 +1791,7 @@ function makeAppIcon() {
 })();
 
 view.addEventListener('click', e => {
+  const pd = e.target.closest('[data-pillday]'); if (pd) { e.stopImmediatePropagation(); const n = dayAdd(pillDay || today(), +pd.dataset.pillday); pillDay = n >= today() ? null : n; return render(); }
   const cd = e.target.closest('[data-calday]'); if (cd) { e.stopImmediatePropagation(); calDay = cd.dataset.calday; return render(); }
   const cn = e.target.closest('[data-calnav]'); if (cn) { e.stopImmediatePropagation(); const [y, m] = calMonth.split('-').map(Number), d = new Date(y, m - 1 + +cn.dataset.calnav, 1); calMonth = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; return render(); }
   const dm = e.target.closest('[data-dmode]'); if (dm) { e.stopImmediatePropagation(); diaryMode = dm.dataset.dmode; LS.set('cani.diaryMode', diaryMode); return render(); }
