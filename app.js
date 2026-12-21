@@ -28,6 +28,20 @@ const KINDS = {
     ],
     sum: d => [d.quante > 1 ? d.quante + ' crisi' : '', fmtDur(d.durSec), d.tipo].filter(Boolean).join(' · '),
   },
+  aura: {
+    ic: '👀', name: 'Episodio / aura', only: 'epi',
+    fields: [
+      { k: 'date', l: 'Giorno', t: 'date' }, { k: 'time', l: 'Ora', t: 'time' },
+      { k: 'dur', l: 'Durata (min e sec)', t: 'dur', store: 'durSec' },
+      { k: 'segni', l: 'Com\'era', t: 'chips', o: ['👀 Vede i mostri', 'Si guarda in giro', 'Fissa nel vuoto', 'Disorientata', 'Scatti', 'Agitata', 'Si nasconde', 'Tremori', 'Lecca / mastica'] },
+      { k: 'ziepam', l: 'Ziepam dato', t: 'text', ph: 'es. Ziepam 1 mg alle 15:40' },
+      { k: 'anticipo', l: 'Pastiglia data in anticipo', t: 'text', ph: 'es. Phenoleptil delle 16:00 data alle 15:45' },
+      { k: 'dopo', l: 'Poi', t: 'select', o: ['Passato da solo', 'È arrivata una crisi', 'Altro episodio'] },
+      { k: 'note', l: 'Note', t: 'area' },
+    ],
+    title: () => 'Episodio / aura',
+    sum: d => [d.ts ? new Date(d.ts).toTimeString().slice(0, 8) : d.time, fmtDur(d.durSec), d.ziepam && '💊 Ziepam', d.anticipo && '⏩ pastiglia anticipata', d.dopo === 'È arrivata una crisi' && '⚡ poi crisi'].filter(Boolean).join(' · '),
+  },
   terapia: {
     ic: '💊', name: 'Terapia / dose',
     fields: [
@@ -272,7 +286,7 @@ const list = (dog, kind) => Object.values(records)
 let dog = LS.get('cani.dog', 'kafka'), tab = 'home', filter = '', range = 6;
 const curDog = () => DOGS.find(d => d.id === dog);
 const kindsFor = d => Object.entries(KINDS).filter(([, k]) => !k.hidden && (!k.only || d[k.only]));
-const COLORS = { nota: '#38bdf8', ricetta: '#ec4899', crisi: '#ff5f7e', terapia: '#8b7bff', analisi: '#ff8a5c', vaccino: '#2fc28b', salute: '#ffb340', visita: '#3ea6ff', profilo: '#a78bfa', spesa: '#f5b400', scorta: '#22c3c3', ricorrenza: '#2fc28b', giorno: '#a78bfa', dose: '#22c27a', dosemod: '#8b7bff', programma: '#8b7bff' };
+const COLORS = { aura: '#a78bfa', nota: '#38bdf8', ricetta: '#ec4899', crisi: '#ff5f7e', terapia: '#8b7bff', analisi: '#ff8a5c', vaccino: '#2fc28b', salute: '#ffb340', visita: '#3ea6ff', profilo: '#a78bfa', spesa: '#f5b400', scorta: '#22c3c3', ricorrenza: '#2fc28b', giorno: '#a78bfa', dose: '#22c27a', dosemod: '#8b7bff', programma: '#8b7bff' };
 const profileId = d => '00000000-0000-4000-8000-' + (d === 'kafka' ? '00000000000a' : '00000000000b');
 const profile = d => records[profileId(d)]?.data || {};
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -461,7 +475,7 @@ const inTime = mins => mins < 60 ? `tra ${mins} min` : `tra ${Math.floor(mins / 
 function nextDose(d) {
   const t = today(), now = nowTime(), mins = hm => +hm.slice(0, 2) * 60 + +hm.slice(3);
   for (const [day, add] of [[t, 0], [dayAdd(t, 1), 1440]]) {
-    const taken = skipMode() ? new Set() : new Set(dosesOn(d, day).map(r => r.data.slot));
+    const taken = skipMode() ? new Set(dosesOn(d, day).filter(r => r.data.anticipata).map(r => r.data.slot)) : new Set(dosesOn(d, day).map(r => r.data.slot));
     const s = slotsFor(d, day).find(s => !taken.has(slotKey(s)) && (day > t || s.t >= now));
     if (s) return { ...s, day, mins: mins(s.t) + add - mins(now), tomorrow: !!add };
   }
@@ -494,6 +508,7 @@ function homeTiles() {
 }
 function viewHome() {
   const d = curDog(); let h = heroCard();
+  if (d.epi && !readonly) h += auraBar();
   if (d.epi && !readonly && !liveRec()) h += `<button class="sos" data-live="start"><span>⚡</span><b>Crisi adesso</b><small>avvia il cronometro</small></button>`;
   h += homeTiles();
   if (d.epi) h += verdictHTML(dog, true);
@@ -827,6 +842,7 @@ $('#frm').addEventListener('submit', e => {
     if (v) data[f.k] = f.t === 'num' || f.t === 'stars' ? +v : v;
   }
   for (const k of ['live', 'startTs', 'fine', 'phase', 'phaseTs', 'timeline', 'convs']) if (editing.data[k] != null && editing.kind === 'crisi') data[k] = editing.data[k];
+  if (editing.data.ts != null) data.ts = editing.data.ts;
   if (KINDS[editing.kind].hidden || KINDS[editing.kind].nodate) data.date ||= editing.data.date || today();
   if (!data.date) return toast('Inserisci il giorno');
   editing.data = data; save(editing); $('#form').close(); toast('Salvato ✓');
@@ -1032,9 +1048,9 @@ function pillRowsDay(day) {
   const sl = slotsFor(dog, day), miss = missedOn(dog, day), t = today(), now = nowTime();
   if (!sl.length) return '';
   return `<div class="glass list pills">${sl.map(s => {
-    const m = miss.has(slotKey(s)), past = day < t || (day === t && s.t <= now);
+    const ant = dosesOn(dog, day).find(r => r.data.anticipata && r.data.slot === slotKey(s)), m = miss.has(slotKey(s)), past = !!ant || day < t || (day === t && s.t <= now);
     return `<div class="pill-row${m ? ' late missed' : past ? ' ok' : ''}${s.c ? ' col' : ''}${s.mod ? ' mod' : ''}"${dc(s)} data-pill="${esc(slotKey(s))}" data-orig="${esc(s.orig || slotKey(s))}" data-day="${day}"><span class="chk">${m ? '✕' : past ? '✓' : ''}</span>
-      <span class="pt">${s.t}</span><span class="pw">${esc(s.what)}${mgOfSlot(dog, s.what) ? ` <i class="mgi">${mgOfSlot(dog, s.what)}</i>` : ''}</span><small>${m ? 'saltata' : past ? 'data' : ''}</small></div>`;
+      <span class="pt">${s.t}</span><span class="pw">${esc(s.what)}${mgOfSlot(dog, s.what) ? ` <i class="mgi">${mgOfSlot(dog, s.what)}</i>` : ''}</span><small>${m ? 'saltata' : ant ? 'data alle ' + esc(ant.data.time) : past ? 'data' : ''}</small></div>`;
   }).join('')}</div>`;
 }
 function pillsCardSkip() {
@@ -1376,6 +1392,33 @@ view.addEventListener('input', e => {
   const q = $('#q'); if (q) { q.focus(); q.setSelectionRange(pos, pos); }
 });
 
+// ---------- episodi "aura" (vede i mostri): un tocco = segnato con l'ora esatta ----------
+let lastAura = null;
+function auraBar() {
+  const a = lastAura && records[lastAura] && !records[lastAura].deleted && Date.now() - records[lastAura].data.ts < 30 * 60e3 ? records[lastAura] : null;
+  const todayN = list(dog, 'aura').filter(r => r.data.date === today()).length;
+  return `<div class="aura-bar"><button class="aura-btn" data-aura="new"><span>👀</span><b>Episodio / aura</b><small>${todayN ? `${todayN} oggi · ` : ''}un tocco segna l'ora esatta</small></button>
+    ${a ? `<div class="glass aura-quick"><small>Episodio delle ${new Date(a.data.ts).toTimeString().slice(0, 8)}</small><div class="aq-row">
+      <button data-aura="zie" class="${a.data.ziepam ? 'on' : ''}">💊 Ziepam dato</button><button data-aura="ant" class="${a.data.anticipo ? 'on' : ''}">⏩ Pastiglia anticipata</button>
+      <button data-aura="end">⏱ È finito</button><button data-aura="det">✏️ Dettagli</button></div></div>` : ''}</div>`;
+}
+function auraAction(a) {
+  const now = Date.now(), hm = nowTime();
+  if (a === 'new') { const r = { id: uuid(), dog, kind: 'aura', data: { date: today(), time: hm, ts: now, segni: ['👀 Vede i mostri'] } }; lastAura = r.id; save(r); navigator.vibrate?.(40); return toast(`Episodio segnato alle ${new Date(now).toTimeString().slice(0, 8)}`); }
+  const r = records[lastAura]; if (!r) return;
+  if (a === 'zie') { r.data = { ...r.data, ziepam: r.data.ziepam ? undefined : `Ziepam alle ${hm}` }; save(r); return toast(r.data.ziepam ? `Ziepam segnato alle ${hm}` : 'Ziepam tolto'); }
+  if (a === 'ant') {
+    // la prossima pastiglia di oggi è stata data adesso: la segno come data in anticipo
+    const nd = nextDose(dog);
+    if (r.data.anticipo) { r.data = { ...r.data, anticipo: undefined }; save(r); return toast('Tolto'); }
+    r.data = { ...r.data, anticipo: nd ? `${nd.what} delle ${nd.t} data alle ${hm}` : `Pastiglia data alle ${hm}` }; save(r);
+    if (nd && !nd.tomorrow) save({ id: uuid(), dog, kind: 'dose', data: { date: today(), time: hm, slot: slotKey(nd), anticipata: true } });
+    return toast(nd ? `${nd.what} delle ${nd.t} data in anticipo alle ${hm}` : 'Segnato');
+  }
+  if (a === 'end') { r.data = { ...r.data, durSec: Math.max(1, Math.round((now - r.data.ts) / 1000)) }; save(r); lastAura = null; return toast(`Durata: ${fmtDur(r.data.durSec)}`); }
+  if (a === 'det') { lastAura = null; return openForm('aura', r); }
+}
+
 // ---------- da fare / note ----------
 const openTodos = d => list(d, 'nota').filter(r => r.data.stato !== 'Fatto').sort((a, b) => (a.data.entro || '9').localeCompare(b.data.entro || '9') || (a.data.date || '').localeCompare(b.data.date || ''));
 function todoCard() {
@@ -1569,6 +1612,9 @@ function insightsCard(d) {
   if (ps.length > 1) { const cur = ps[0], prev = ps.slice(1), avg = prev.reduce((a, p) => a + p.rate, 0) / prev.length;
     h += `<div class="cmp"><h3 class="sub">Con la terapia attuale</h3><p class="small">Dal ${esc(fmtDate(cur.from))} (${esc(cur.label)}): <b>${fmtNum(cur.rate)} crisi al mese</b>, contro una media di ${fmtNum(avg)} con le terapie precedenti. ${cur.rate < avg * .85 ? 'Finora va <b class="good">meglio</b> delle terapie precedenti.' : cur.rate > avg * 1.15 ? 'Finora va <b class="bad">peggio</b> delle terapie precedenti: da parlarne con il veterinario.' : 'Più o meno <b>come</b> le terapie precedenti.'}</p></div>`; }
   const st = seizureStats(d, 0);
+  const au30 = list(d, 'aura').filter(r => r.data.date >= dayAdd(t, -30)), auAll = list(d, 'aura');
+  if (auAll.length) { const cr = new Set(list(d, 'crisi').map(r => r.data.date)), foll = auAll.filter(r => cr.has(r.data.date) || cr.has(dayAdd(r.data.date, 1))).length;
+    h += `<div class="cmp"><h3 class="sub">👀 Episodi di aura</h3><p class="small"><b>${au30.length}</b> negli ultimi 30 giorni (${auAll.length} in tutto). ${foll ? `<b>${foll}</b> ${foll === 1 ? 'è stato seguito' : 'sono stati seguiti'} da una crisi entro il giorno dopo (${Math.round(foll / auAll.length * 100)}%).` : 'Finora nessuno è stato seguito da una crisi.'}</p></div>`; }
   if (st.nowGap && st.gapMaxP && st.nowGap.g > st.gapMaxP.g) h += `<p class="small">🎉 Sono <b>${st.nowGap.g} giorni senza crisi</b>: è la pausa più lunga mai registrata.</p>`;
   const a = adherence(d); if (a && a.pct < 90) h += `<p class="small">💊 ${adherenceText(d)} Le dosi saltate possono favorire le crisi.</p>`;
   return `<div class="glass card insights"><h2>🧠 Cosa dicono i dati</h2>${h}<p class="small muted">Interpretazione automatica dei numeri: non sostituisce il parere del veterinario.</p></div>`;
@@ -1712,6 +1758,7 @@ function exportExpenses(y) {
 }
 view.addEventListener('click', e => {
   const gp = e.target.closest('[data-gap]'); if (gp) { e.stopImmediatePropagation(); return openGap(gp.dataset.gap); }
+  const au = e.target.closest('[data-aura]'); if (au) { e.stopImmediatePropagation(); return auraAction(au.dataset.aura); }
   const td = e.target.closest('[data-todo]'); if (td) { e.stopImmediatePropagation(); return markTodo(td.dataset.todo); }
   if (e.target.closest('[data-newtodo]')) { e.stopImmediatePropagation(); return openForm('nota'); }
   const bo = e.target.closest('[data-bought]'); if (bo) { e.stopImmediatePropagation(); return markBought(bo.dataset.bought); }
@@ -1734,7 +1781,7 @@ function greeting() {
 function subtitleText() {
   const d = curDog(), t = today(), bits = [];
   if (liveRec()) return '⚡ Episodio in corso: segui le fasi qui sotto';
-  const sl = slotsFor(dog, t), taken = skipMode() ? new Set() : new Set(dosesOn(dog, t).map(r => r.data.slot)), left = sl.filter(s => !taken.has(slotKey(s)) && (!skipMode() || s.t > nowTime()));
+  const sl = slotsFor(dog, t), taken = skipMode() ? new Set(dosesOn(dog, t).filter(r => r.data.anticipata).map(r => r.data.slot)) : new Set(dosesOn(dog, t).map(r => r.data.slot)), left = sl.filter(s => !taken.has(slotKey(s)) && (!skipMode() || s.t > nowTime()));
   const late = skipMode() ? [] : left.filter(s => s.t < nowTime());
   if (late.length) bits.push(`⚠️ ${d.name} ha ${plural(late.length, 'pastiglia', 'pastiglie')} da dare`);
   else if (left.length) bits.push(`${d.name}: prossima pastiglia alle ${left[0].t}`);
