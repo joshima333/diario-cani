@@ -414,11 +414,13 @@ function hbars(counts, color = '#8b7bff') {
 const countBy = (rs, f) => rs.reduce((o, r) => { [].concat(f(r) || []).forEach(k => o[k] = (o[k] || 0) + 1); return o; }, {});
 
 // ---------- a che ora: crisi e aure sulle 24 ore, con gli orari delle pastiglie ----------
+const RESCUE = /zia?e?pam|diazepam|valium|midazolam|stesolid|micropam|calmante/i;
+const isRescue = f => RESCUE.test(f || '');
 const minOf = t => +t.slice(0, 2) * 60 + +t.slice(3, 5);
 function doseClock(d) {
   // orari delle pastiglie di oggi, raggruppati per farmaco; il principale è quello con più dosi (di solito il fenobarbital)
   const g = {};
-  for (const x of slotsFor(d, today())) { const k = drugKey(x.what); (g[k] ||= { name: x.what.split(/\s+\d|\s\(/)[0], t: [] }).t.push(x.t); }
+  for (const x of slotsFor(d, today())) { if (isRescue(x.what)) continue; const k = drugKey(x.what); (g[k] ||= { name: x.what.split(/\s+\d|\s\(/)[0], t: [] }).t.push(x.t); }
   const all = Object.values(g).map(x => ({ ...x, t: [...new Set(x.t)].sort() })).sort((a, b) => b.t.length - a.t.length);
   return { all, main: all[0] || null };
 }
@@ -464,7 +466,9 @@ function hourClockCard(d, st) {
     if (tot >= 5 && lp >= 45) L.push('<b class="bad">Molti episodi arrivano poco prima della dose</b>: il livello del farmaco potrebbe calare troppo. Chiedi al veterinario di misurarlo <b>subito prima di una dose</b> e se avvicinare le dosi.');
     else if (tot >= 5) L.push('<b class="good">Gli episodi non sembrano legati alla fine della dose</b>: spostare gli orari probabilmente cambierebbe poco. Conta di più il livello del farmaco nel sangue.');
   }
-  return `<div class="glass card chart"><div class="card-h"><h2>A che ora succedono</h2><small>Crisi e aure per ora del giorno. ▲ = orari delle pastiglie di adesso</small></div>${s}${leg}<ul class="summary">${L.map(x => `<li>${x}</li>`).join('')}</ul><p class="small muted">Gli orari delle pastiglie sono quelli della terapia di oggi.</p></div>`;
+  let big = tot < 4 ? 'Ancora pochi episodi con l\'orario per capire uno schema.' : pct(night) >= 50 ? `La maggior parte arriva <b>di notte</b> (${pct(night)}%).` : pct(aft) >= 40 ? `Molte arrivano <b>nel pomeriggio</b> (${pct(aft)}%).` : `<b>Non c'è un orario preferito</b>: arrivano in momenti diversi.`;
+  if (main && main.t.length >= 2 && tot >= 5) big += ` ${L.at(-1).includes('class="bad"') ? '<br>⚠️ <b>Spesso arrivano poco prima di una pastiglia</b>: chiedi al veterinario di misurare il farmaco nel sangue subito prima della dose.' : '<br>✅ Non arrivano di più poco prima delle pastiglie: spostare gli orari cambierebbe poco.'}`;
+  return `<div class="glass card chart"><div class="card-h"><h2>A che ora succedono</h2></div><p class="big-sum">${big}</p>${s}${leg}<details class="more"><summary>Più dettagli</summary><ul class="summary">${L.map(x => `<li>${x}</li>`).join('')}</ul></details></div>`;
 }
 
 // ---------- cambi di terapia: crisi prima e dopo ----------
@@ -477,7 +481,7 @@ function chanceP(a, b, ta, tb) {
   return Math.min(1, tot);
 }
 function therapyChanges(d) {
-  const t = today(), ther = list(d, 'terapia').filter(r => r.data.date <= t).slice().reverse();
+  const t = today(), ther = list(d, 'terapia').filter(r => r.data.date <= t && !isRescue(r.data.farmaco)).slice().reverse();
   const dates = [...new Set(ther.map(r => r.data.date))].sort();
   const cnt = (k, a, b) => list(d, k).filter(r => r.data.date >= a && r.data.date <= b).reduce((s, r) => s + (k === 'crisi' ? +r.data.quante || 1 : 1), 0);
   const first = list(d, 'crisi').at(-1)?.data.date || t;
@@ -507,16 +511,11 @@ function therapyChanges(d) {
 }
 function therapyChangeCard(d) {
   const cs = therapyChanges(d).slice(0, 8); if (!cs.length) return '';
-  const max = Math.max(.1, ...cs.flatMap(c => [c.rA, c.rB]));
-  const bar = (v, col) => `<i><i style="width:${v / max * 100}%;background:${col}"></i></i>`;
-  const g = cs.filter(c => c.v.l === 'good').length, b = cs.filter(c => c.v.l === 'bad').length;
-  const head = g || b ? `<p class="small">Su ${plural(cs.length, 'cambio', 'cambi')}: <b class="good">${g} con meno crisi</b>, <b class="bad">${b} con più crisi</b>, gli altri senza differenze chiare.</p>` : '';
-  return `<div class="glass card"><div class="card-h"><h2>Il cambio di terapia ha funzionato?</h2><small>Crisi al mese prima e dopo ogni cambio (fino a 60 giorni, senza sovrapporsi al cambio successivo). Tocca per aprire.</small></div>${head}${cs.map(c => `<div class="tc ${c.v.l}" data-id="${c.id}">
+  const ic = { good: '🟢', bad: '🔴', same: '🟡' }, n1 = v => fmtNum(+v.toFixed(1));
+  return `<div class="glass card"><div class="card-h"><h2>Dopo ogni cambio di terapia</h2><small>Crisi al mese prima e dopo il cambio. Tocca per aprire.</small></div>${cs.map(c => `<div class="tc" data-id="${c.id}">
     <div class="tp-h"><span>${esc(fmtDate(c.c))}</span></div><div class="tp-l">${c.what.map(esc).join('<br>')}</div>
-    <div class="tc-r"><small>Prima</small>${bar(c.rB, '#94a3b8')}<b>${fmtNum(+c.rB.toFixed(1))}</b></div>
-    <div class="tc-r"><small>Dopo</small>${bar(c.rA, c.v.l === 'good' ? '#22c55e' : c.v.l === 'bad' ? '#ef4444' : '#f59e0b')}<b>${fmtNum(+c.rA.toFixed(1))}</b></div>
-    <small class="muted">${plural(c.cB, 'crisi', 'crisi')} in ${plural(c.bd, 'giorno', 'giorni')} prima · ${plural(c.cA, 'crisi', 'crisi')} in ${plural(c.ad, 'giorno', 'giorni')} dopo${c.aB || c.aA ? ` · aure ${c.aB} → ${c.aA}` : ''}</small>
-    <p class="small">${c.v.t}</p></div>`).join('')}<p class="small muted">Con poche crisi le differenze possono essere dovute al caso: l'app lo segnala. Interpretazione automatica, non sostituisce il veterinario.</p></div>`;
+    <div class="tc-n"><span>Prima <b>${n1(c.rB)}</b></span><span>→</span><span>Dopo <b>${n1(c.rA)}</b></span><span class="tc-i">${ic[c.v.l]}</span></div>
+    <p class="small">${c.v.t}</p></div>`).join('')}<p class="small muted">🟢 meno crisi · 🔴 più crisi · 🟡 nessuna differenza chiara o troppo presto. Il Ziapam e gli altri calmanti al bisogno non contano come terapia.</p></div>`;
 }
 
 // ---------- pezzi di interfaccia ----------
@@ -1271,7 +1270,7 @@ function levelsCards() {
 }
 // periodi tra un cambio di terapia e l'altro, con quante crisi al mese in ciascuno
 function therapyPeriods(d) {
-  const ther = list(d, 'terapia').slice().reverse(), crisi = list(d, 'crisi');
+  const ther = list(d, 'terapia').filter(r => !isRescue(r.data.farmaco)).slice().reverse(), crisi = list(d, 'crisi');
   const dates = [...new Set(ther.map(r => r.data.date))].sort();
   return dates.map((from, i) => {
     const to = dates[i + 1], active = {};

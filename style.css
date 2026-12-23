@@ -705,3 +705,6 @@ b.good{color:#22c27a}b.bad{color:#ff5f7e}
 .tc-r>i>i{display:block;height:100%;border-radius:4px}
 .tc p{margin:4px 0 0}
 .clock text{font-size:9px;fill:currentColor;opacity:.6}
+.big-sum{font-size:1rem;line-height:1.45;margin:4px 0 10px}
+details.more summary{cursor:pointer;color:var(--muted);font-size:.85rem;margin-top:8px}
+.tc-n{display:flex;gap:10px;align-items:baseline;font-size:.9rem;color:var(--muted)}.tc-n b{font-size:1.2rem;color:var(--text)}.tc-i{margin-left:auto;font-size:1.1rem}
