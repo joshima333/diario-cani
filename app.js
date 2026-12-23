@@ -304,11 +304,13 @@ function avatar(d, size = 40) {
 const since = date => { const n = daysBetween(toDate(date), new Date()); return n <= 0 ? 'oggi' : n === 1 ? 'ieri' : `${n} giorni fa`; };
 
 // stesso farmaco anche se scritto in modo diverso ("Phenoleptil" = "Phenoleptil 100 mg")
+const RESCUE = /zia?e?pam|diazepam|valium|midazolam|stesolid|micropam|calmante/i;
+const isRescue = f => RESCUE.test(f || '');
 const drugKey = f => (f || '').trim().toLowerCase().split(/\s+/)[0];
 function currentTherapy(d) {
   const seen = {}, out = [];
   const t = today();
-  for (const r of list(d, 'terapia')) { if (r.data.date > t) continue; const k = drugKey(r.data.farmaco); if (seen[k]) continue; seen[k] = 1; if (r.data.sospeso !== 'Sospeso' && !(r.data.fine && r.data.fine < t)) out.push(r); }
+  for (const r of list(d, 'terapia')) { if (r.data.date > t || isRescue(r.data.farmaco)) continue; const k = drugKey(r.data.farmaco); if (seen[k]) continue; seen[k] = 1; if (r.data.sospeso !== 'Sospeso' && !(r.data.fine && r.data.fine < t)) out.push(r); }
   return out;
 }
 function upcoming(d) {
@@ -414,8 +416,6 @@ function hbars(counts, color = '#8b7bff') {
 const countBy = (rs, f) => rs.reduce((o, r) => { [].concat(f(r) || []).forEach(k => o[k] = (o[k] || 0) + 1); return o; }, {});
 
 // ---------- a che ora: crisi e aure sulle 24 ore, con gli orari delle pastiglie ----------
-const RESCUE = /zia?e?pam|diazepam|valium|midazolam|stesolid|micropam|calmante/i;
-const isRescue = f => RESCUE.test(f || '');
 const minOf = t => +t.slice(0, 2) * 60 + +t.slice(3, 5);
 function doseClock(d) {
   // orari delle pastiglie di oggi, raggruppati per farmaco; il principale è quello con più dosi (di solito il fenobarbital)
@@ -1108,7 +1108,7 @@ function programSlots(d) {
 // dosi di un giorno: orari fissi + terapie con orari precisi (es. antibiotico per una settimana, cortisone a scalare)
 function slotsFor(d, day) {
   const latest = {};
-  for (const r of list(d, 'terapia').slice().reverse()) if (r.data.date <= day) latest[drugKey(r.data.farmaco)] = r;
+  for (const r of list(d, 'terapia').slice().reverse()) if (r.data.date <= day && !isRescue(r.data.farmaco)) latest[drugKey(r.data.farmaco)] = r;
   const out = programSlots(d);
   for (const r of Object.values(latest)) {
     const x = r.data;
