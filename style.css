@@ -696,3 +696,12 @@ b.good{color:#22c27a}b.bad{color:#ff5f7e}
 .aq-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
 .aq-row button{border:1px solid var(--line);background:var(--glass2);color:var(--text);border-radius:12px;padding:10px 6px;font-weight:600;font-size:.85rem}
 .aq-row button.on{background:#a78bfa;color:#fff;border-color:transparent}
+/* cambi di terapia: prima / dopo */
+.tc{padding:10px 0;border-bottom:1px solid var(--line);cursor:pointer}
+.tc:last-of-type{border-bottom:0}
+.tc-r{display:grid;grid-template-columns:42px 1fr 34px;align-items:center;gap:8px;margin:3px 0}
+.tc-r small{color:var(--muted);font-size:.75rem}.tc-r b{text-align:right;font-size:.9rem}
+.tc-r>i{display:block;height:8px;border-radius:4px;background:var(--line);overflow:hidden}
+.tc-r>i>i{display:block;height:100%;border-radius:4px}
+.tc p{margin:4px 0 0}
+.clock text{font-size:9px;fill:currentColor;opacity:.6}

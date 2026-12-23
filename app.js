@@ -413,6 +413,112 @@ function hbars(counts, color = '#8b7bff') {
 }
 const countBy = (rs, f) => rs.reduce((o, r) => { [].concat(f(r) || []).forEach(k => o[k] = (o[k] || 0) + 1); return o; }, {});
 
+// ---------- a che ora: crisi e aure sulle 24 ore, con gli orari delle pastiglie ----------
+const minOf = t => +t.slice(0, 2) * 60 + +t.slice(3, 5);
+function doseClock(d) {
+  // orari delle pastiglie di oggi, raggruppati per farmaco; il principale è quello con più dosi (di solito il fenobarbital)
+  const g = {};
+  for (const x of slotsFor(d, today())) { const k = drugKey(x.what); (g[k] ||= { name: x.what.split(/\s+\d|\s\(/)[0], t: [] }).t.push(x.t); }
+  const all = Object.values(g).map(x => ({ ...x, t: [...new Set(x.t)].sort() })).sort((a, b) => b.t.length - a.t.length);
+  return { all, main: all[0] || null };
+}
+function hourClockCard(d, st) {
+  const cr = Array(24).fill(0), au = Array(24).fill(0), from = isoOf(st.from), ev = [];
+  st.rs.forEach(r => { if (r.data.time) { const q = +r.data.quante || 1; cr[+r.data.time.slice(0, 2)] += q; ev.push({ m: minOf(r.data.time), q, k: 'c' }); } });
+  list(d, 'aura').filter(r => r.data.date >= from && r.data.time).forEach(r => { au[+r.data.time.slice(0, 2)]++; ev.push({ m: minOf(r.data.time), q: 1, k: 'a' }); });
+  const nC = cr.reduce((a, b) => a + b, 0), nA = au.reduce((a, b) => a + b, 0);
+  if (!nC && !nA) return chartCard('A che ora succedono', '', '<p class="muted small">Nessuna crisi con l\'orario nel periodo</p>');
+  const { all, main } = doseClock(d);
+  const W = 340, H = 170, pl = 22, pb = 34, pt = 10, bw = (W - pl) / 24, max = Math.max(1, ...cr.map((v, i) => v + au[i]));
+  const Y = v => (H - pb - pt) * v / max;
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" class="clock">`;
+  // notte (22-7) leggermente scura
+  [[0, 7], [22, 24]].forEach(([a, b]) => s += `<rect x="${pl + a * bw}" y="${pt}" width="${(b - a) * bw}" height="${H - pb - pt}" fill="#6366f1" fill-opacity=".10"/>`);
+  const step = max <= 5 ? 1 : Math.ceil(max / 4);
+  for (let y = 0; y <= max; y += step) { const yy = H - pb - Y(y); s += `<line x1="${pl}" x2="${W}" y1="${yy}" y2="${yy}" stroke="currentColor" stroke-opacity=".08"/><text x="${pl - 6}" y="${yy + 3}" text-anchor="end">${y}</text>`; }
+  for (let i = 0; i < 24; i++) {
+    const x = pl + i * bw + bw * .15, w = bw * .7, hc = Y(cr[i]), ha = Y(au[i]);
+    if (cr[i]) s += `<rect x="${x}" y="${H - pb - hc}" width="${w}" height="${hc}" rx="2" fill="${COLORS.crisi}"><title>Crisi dalle ${i} alle ${i + 1}: ${cr[i]}</title></rect>`;
+    if (au[i]) s += `<rect x="${x}" y="${H - pb - hc - ha}" width="${w}" height="${ha}" rx="2" fill="${COLORS.aura}"><title>Aure dalle ${i} alle ${i + 1}: ${au[i]}</title></rect>`;
+    if (i % 3 === 0) s += `<text x="${pl + i * bw}" y="${H - pb + 11}" text-anchor="middle">${i}</text>`;
+  }
+  // orari delle pastiglie: triangolini sotto l'asse, una riga per farmaco
+  all.slice(0, 3).forEach((x, j) => x.t.forEach(t => { const xx = pl + minOf(t) / 60 * bw, y = H - pb + 16 + j * 7, col = PHASE[j];
+    s += `<line x1="${xx}" x2="${xx}" y1="${pt}" y2="${H - pb}" stroke="${col}" stroke-opacity=".45" stroke-dasharray="2 3"/><path d="M${xx - 3.5} ${y + 5}L${xx} ${y}L${xx + 3.5} ${y + 5}Z" fill="${col}"><title>${esc(x.name)} alle ${t}</title></path>`; }));
+  s += '</svg>';
+  const leg = `<div class="legend"><span><i style="background:${COLORS.crisi}"></i>Crisi</span>${nA ? `<span><i style="background:${COLORS.aura}"></i>Aure</span>` : ''}<span><i style="background:#6366f1;opacity:.35"></i>Notte</span>${all.slice(0, 3).map((x, j) => `<span><i style="background:${PHASE[j]}"></i>▲ ${esc(x.name)}</span>`).join('')}</div>`;
+  // interpretazione
+  const tot = nC + nA, inH = (a, b) => ev.filter(e => { const h = e.m / 60; return a < b ? h >= a && h < b : h >= a || h < b; }).reduce((s, e) => s + e.q, 0);
+  const night = inH(22, 7), aft = inH(13, 18), pct = n => Math.round(n / tot * 100);
+  const L = [];
+  if (tot < 4) L.push('Pochi episodi con l\'orario: per vedere uno schema servono almeno 5–6 episodi.');
+  L.push(`Di notte (22–7): <b>${night}</b> su ${tot} (${pct(night)}%)${pct(night) >= 55 ? ' — <b>più della metà</b>: la notte è il momento più a rischio.' : '.'}`);
+  L.push(`Nel pomeriggio (13–18): <b>${aft}</b> su ${tot} (${pct(aft)}%)${pct(aft) >= 40 ? ' — <b>molte</b>, spesso durante il riposo.' : '.'}`);
+  const top = [...Array(8).keys()].map(i => ({ i, v: [0, 1, 2].reduce((s, k) => s + cr[i * 3 + k] + au[i * 3 + k], 0) })).sort((a, b) => b.v - a.v)[0];
+  if (top.v >= 2) L.push(`La fascia con più episodi è <b>dalle ${top.i * 3} alle ${top.i * 3 + 3}</b> (${top.v}).`);
+  if (main && main.t.length >= 2) {
+    const ms = main.t.map(minOf), name = main.name;
+    let late = 0; ev.forEach(e => { const prev = [...ms].reverse().find(m => m <= e.m) ?? ms.at(-1) - 1440, next = ms.find(m => m > e.m) ?? ms[0] + 1440; if ((e.m - prev) / (next - prev) >= .75) late += e.q; });
+    const lp = Math.round(late / tot * 100);
+    L.push(`Nell'ultimo quarto del tempo tra due dosi di ${esc(name)} (cioè poco prima della dose successiva): <b>${late}</b> su ${tot} (${lp}%). Se fosse un caso sarebbe circa il 25%.`);
+    if (tot >= 5 && lp >= 45) L.push('<b class="bad">Molti episodi arrivano poco prima della dose</b>: il livello del farmaco potrebbe calare troppo. Chiedi al veterinario di misurarlo <b>subito prima di una dose</b> e se avvicinare le dosi.');
+    else if (tot >= 5) L.push('<b class="good">Gli episodi non sembrano legati alla fine della dose</b>: spostare gli orari probabilmente cambierebbe poco. Conta di più il livello del farmaco nel sangue.');
+  }
+  return `<div class="glass card chart"><div class="card-h"><h2>A che ora succedono</h2><small>Crisi e aure per ora del giorno. ▲ = orari delle pastiglie di adesso</small></div>${s}${leg}<ul class="summary">${L.map(x => `<li>${x}</li>`).join('')}</ul><p class="small muted">Gli orari delle pastiglie sono quelli della terapia di oggi.</p></div>`;
+}
+
+// ---------- cambi di terapia: crisi prima e dopo ----------
+// probabilità che la differenza sia solo un caso (test binomiale esatto, due code)
+function chanceP(a, b, ta, tb) {
+  const n = a + b; if (!n) return 1; const p = ta / (ta + tb);
+  const lf = k => { let s = 0; for (let i = 2; i <= k; i++) s += Math.log(i); return s; };
+  const pr = k => Math.exp(lf(n) - lf(k) - lf(n - k) + k * Math.log(p) + (n - k) * Math.log(1 - p));
+  const obs = pr(a); let tot = 0; for (let k = 0; k <= n; k++) { const q = pr(k); if (q <= obs * (1 + 1e-9)) tot += q; }
+  return Math.min(1, tot);
+}
+function therapyChanges(d) {
+  const t = today(), ther = list(d, 'terapia').filter(r => r.data.date <= t).slice().reverse();
+  const dates = [...new Set(ther.map(r => r.data.date))].sort();
+  const cnt = (k, a, b) => list(d, k).filter(r => r.data.date >= a && r.data.date <= b).reduce((s, r) => s + (k === 'crisi' ? +r.data.quante || 1 : 1), 0);
+  const first = list(d, 'crisi').at(-1)?.data.date || t;
+  return dates.map((c, i) => {
+    const prevC = dates[i - 1], nextC = dates[i + 1];
+    let bFrom = dayAdd(c, -60); if (prevC && prevC > bFrom) bFrom = prevC; if (first > bFrom) bFrom = first;
+    const bTo = dayAdd(c, -1);
+    let aTo = dayAdd(c, 59); if (nextC && dayAdd(nextC, -1) < aTo) aTo = dayAdd(nextC, -1); if (aTo > t) aTo = t;
+    const bd = Math.max(0, daysBetween(toDate(bFrom), toDate(bTo)) + 1), ad = daysBetween(toDate(c), toDate(aTo)) + 1;
+    const recs = ther.filter(r => r.data.date === c);
+    const what = recs.map(r => { const x = r.data, prev = ther.filter(p => p.data.date < c && drugKey(p.data.farmaco) === drugKey(x.farmaco)).at(-1)?.data;
+      const desc = y => y.sospeso === 'Sospeso' ? 'sospeso' : [y.dose, y.freq && y.freq !== 'Altro' ? y.freq : '', y.orari].filter(Boolean).join(' ');
+      return `${x.farmaco.split(' (')[0]}: ${prev && prev.sospeso !== 'Sospeso' ? (desc(prev) === desc(x) ? 'stessa dose, ' : desc(prev) + ' → ') : x.sospeso === 'Sospeso' ? '' : 'inizio, '}${desc(x)}`; });
+    const bro = recs.some(r => /bromur|libromide|kbr/i.test(r.data.farmaco));
+    const o = { c, id: recs[0].id, what, bd, ad, bro, cB: cnt('crisi', bFrom, bTo), cA: cnt('crisi', c, aTo), aB: cnt('aura', bFrom, bTo), aA: cnt('aura', c, aTo) };
+    o.rB = bd ? o.cB / bd * 30.44 : 0; o.rA = o.cA / ad * 30.44;
+    o.p = bd ? chanceP(o.cA, o.cB, ad, bd) : 1;
+    const need = bro ? 60 : 21;
+    if (bd < 14) o.v = { l: 'same', t: 'Pochi giorni registrati prima del cambio: non si può confrontare.' };
+    else if (ad < need) o.v = { l: 'same', t: `Troppo presto per giudicare: ${bro ? 'il bromuro fa pieno effetto dopo 2–3 mesi' : 'servono almeno 3 settimane perché il farmaco si stabilizzi'} (finora ${plural(ad, 'giorno', 'giorni')}).` };
+    else if (o.cA + o.cB < 4) o.v = { l: 'same', t: 'Troppo poche crisi in tutto per dire se è cambiato qualcosa.' };
+    else if (o.rA < o.rB * .7) o.v = o.p < .2 ? { l: 'good', t: `<b class="good">Dopo il cambio meno crisi</b> (${fmtNum(+o.rB.toFixed(1))} → ${fmtNum(+o.rA.toFixed(1))} al mese). Difficile che sia solo un caso.` } : { l: 'same', t: `Dopo il cambio un po' meno crisi (${fmtNum(+o.rB.toFixed(1))} → ${fmtNum(+o.rA.toFixed(1))} al mese), ma potrebbe essere un caso.` };
+    else if (o.rA > o.rB * 1.3) o.v = o.p < .2 ? { l: 'bad', t: `<b class="bad">Dopo il cambio più crisi</b> (${fmtNum(+o.rB.toFixed(1))} → ${fmtNum(+o.rA.toFixed(1))} al mese). Da segnalare al veterinario.` } : { l: 'same', t: `Dopo il cambio un po' più crisi (${fmtNum(+o.rB.toFixed(1))} → ${fmtNum(+o.rA.toFixed(1))} al mese), ma potrebbe essere un caso.` };
+    else o.v = { l: 'same', t: `Nessuna differenza chiara (${fmtNum(+o.rB.toFixed(1))} → ${fmtNum(+o.rA.toFixed(1))} crisi al mese).` };
+    return o;
+  }).reverse();
+}
+function therapyChangeCard(d) {
+  const cs = therapyChanges(d).slice(0, 8); if (!cs.length) return '';
+  const max = Math.max(.1, ...cs.flatMap(c => [c.rA, c.rB]));
+  const bar = (v, col) => `<i><i style="width:${v / max * 100}%;background:${col}"></i></i>`;
+  const g = cs.filter(c => c.v.l === 'good').length, b = cs.filter(c => c.v.l === 'bad').length;
+  const head = g || b ? `<p class="small">Su ${plural(cs.length, 'cambio', 'cambi')}: <b class="good">${g} con meno crisi</b>, <b class="bad">${b} con più crisi</b>, gli altri senza differenze chiare.</p>` : '';
+  return `<div class="glass card"><div class="card-h"><h2>Il cambio di terapia ha funzionato?</h2><small>Crisi al mese prima e dopo ogni cambio (fino a 60 giorni, senza sovrapporsi al cambio successivo). Tocca per aprire.</small></div>${head}${cs.map(c => `<div class="tc ${c.v.l}" data-id="${c.id}">
+    <div class="tp-h"><span>${esc(fmtDate(c.c))}</span></div><div class="tp-l">${c.what.map(esc).join('<br>')}</div>
+    <div class="tc-r"><small>Prima</small>${bar(c.rB, '#94a3b8')}<b>${fmtNum(+c.rB.toFixed(1))}</b></div>
+    <div class="tc-r"><small>Dopo</small>${bar(c.rA, c.v.l === 'good' ? '#22c55e' : c.v.l === 'bad' ? '#ef4444' : '#f59e0b')}<b>${fmtNum(+c.rA.toFixed(1))}</b></div>
+    <small class="muted">${plural(c.cB, 'crisi', 'crisi')} in ${plural(c.bd, 'giorno', 'giorni')} prima · ${plural(c.cA, 'crisi', 'crisi')} in ${plural(c.ad, 'giorno', 'giorni')} dopo${c.aB || c.aA ? ` · aure ${c.aB} → ${c.aA}` : ''}</small>
+    <p class="small">${c.v.t}</p></div>`).join('')}<p class="small muted">Con poche crisi le differenze possono essere dovute al caso: l'app lo segnala. Interpretazione automatica, non sostituisce il veterinario.</p></div>`;
+}
+
 // ---------- pezzi di interfaccia ----------
 const dots = n => n ? `<span class="dots" title="Intensità ${n}/5">${[1, 2, 3, 4, 5].map(i => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</span>` : '';
 function itemHTML(r, { swipe = !readonly } = {}) {
@@ -576,7 +682,7 @@ function viewStats() {
     const st = seizureStats(dog, range);
     h += `<p class="period">${periodText(st.from)}</p>` + verdictHTML(dog) + insightsCard(dog) + statTiles(st);
     h += chartCard('Crisi per mese', 'Ogni barra è un mese', seizureMonthChart(dog, st), monthLegend);
-    h += chartCard('A che ora succedono', 'Numero di crisi per fascia oraria', hourChart(st));
+    h += hourClockCard(dog, st);
     h += `<div class="glass card"><h2>Com'erano</h2>${hbars(countBy(st.rs, r => r.data.sintomi), COLORS.crisi)}</div>`;
     h += `<div class="glass card"><h2>Possibili cause</h2>${hbars(countBy(st.rs, r => r.data.trigger), COLORS.salute)}</div>`;
   }
@@ -585,7 +691,7 @@ function viewStats() {
   const ms = monthsFrom(from), c = Object.fromEntries(ms.map(m => [m, 0]));
   rs.filter(r => r.kind === 'salute').forEach(r => { const m = r.data.date.slice(0, 7); if (m in c) c[m]++; });
   if (!d.epi || rs.some(r => r.kind === 'salute')) h += chartCard('Problemi di salute', 'Per mese', barChart(ms.map((m, i) => ({ l: monthLbl(m, i), v: c[m] })), { color: COLORS.salute, h: 140 }));
-  if (d.epi) h += therapyPeriodsCard();
+  if (d.epi) h += therapyChangeCard(dog) + therapyPeriodsCard();
   h += levelsCards();
   const pesi = list(dog, 'visita').filter(r => r.data.peso).slice(0, 6);
   if (pesi.length > 1) h += chartCard('Peso', 'Dalle visite', lineChart(pesi.slice().reverse().map(r => ({ x: toDate(r.data.date), y: +r.data.peso, l: fmtDate(r.data.date) })), COLORS.visita, ' kg'));
@@ -628,7 +734,7 @@ function viewVet() {
     h += chartCard('Crisi per mese', '', seizureMonthChart(dog, st), monthLegend);
   }
   h += section('Terapia in corso', therapyCards(dog));
-  if (d.epi) h += therapyPeriodsCard();
+  if (d.epi) h += hourClockCard(dog, seizureStats(dog, range)) + therapyChangeCard(dog) + therapyPeriodsCard();
   h += section('Storia della terapia', timeline(list(dog, 'terapia')));
   if (d.epi) h += section('Crisi', listHTML(inR(list(dog, 'crisi')), 'Nessuna crisi nel periodo', { swipe: false }));
   for (const k of ['analisi', 'visita', 'salute', 'vaccino']) {
